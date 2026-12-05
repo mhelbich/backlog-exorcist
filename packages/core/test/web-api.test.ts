@@ -110,6 +110,12 @@ describe('createSteamWebApi', () => {
     }
   })
 
+  it('leaves the key to the transport when asked to', async () => {
+    const http = new FakeHttpClient().on(() => ({ status: 200, body: ownedGamesResponse }))
+    await createSteamWebApi({ http, apiKey: 'transport' }).getOwnedGames(steamId)
+    expect(http.requests[0]?.searchParams.has('key')).toBe(false)
+  })
+
   it('refuses to call Steam without a key', async () => {
     const http = new FakeHttpClient()
     const error = await caught(api(http, '  ').getOwnedGames(steamId))

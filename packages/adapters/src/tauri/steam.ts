@@ -1,0 +1,24 @@
+import type { HttpClient, HttpResponse } from '@backlog-exorcist/core'
+import { defaultInvoke, type Invoke } from './invoke.ts'
+
+/**
+ * HttpClient for Steam Web API requests only. The Rust side checks the host and adds the
+ * API key from the OS keychain, so JS never sees the key (ADR 0007).
+ * Use with `createSteamWebApi({ http, apiKey: 'transport' })`.
+ */
+export function createTauriSteamHttpClient(invoke: Invoke = defaultInvoke): HttpClient {
+  return {
+    get: (url) => invoke<HttpResponse>('steam_get', { url }),
+  }
+}
+
+/** Write-only access to the stored key: JS can save, remove and check it, never read it back. */
+export function createTauriApiKeyStore(invoke: Invoke = defaultInvoke) {
+  return {
+    has: () => invoke<boolean>('api_key_status'),
+    set: (key: string) => invoke<null>('api_key_set', { key }).then(() => undefined),
+    remove: () => invoke<null>('api_key_delete').then(() => undefined),
+  }
+}
+
+export type TauriApiKeyStore = ReturnType<typeof createTauriApiKeyStore>

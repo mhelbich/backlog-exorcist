@@ -5,12 +5,14 @@
   "type": "module",
   "description": "Platform adapters for the core ports (Node now, Tauri later).",
   "exports": {
-    "./node": "./src/node/index.ts"
+    "./node": "./src/node/index.ts",
+    "./tauri": "./src/tauri/index.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@backlog-exorcist/core": "workspace:*"
+    "@backlog-exorcist/core": "workspace:*",
+    "@tauri-apps/api": "^2.13.0"
   }
 }

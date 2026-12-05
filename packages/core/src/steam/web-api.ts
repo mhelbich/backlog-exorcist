@@ -32,17 +32,22 @@ const BASE = 'https://api.steampowered.com'
 
 export interface SteamWebApiOptions {
   readonly http: HttpClient
-  /** Loaded lazily so the key is read at call time, never stored in core state or logs. */
-  readonly apiKey: () => Promise<string>
+  /**
+   * Either a loader, read at call time so the key is never stored in core state, or
+   * `'transport'` when the HttpClient adds the key itself and JS never sees it (desktop, ADR 0007).
+   */
+  readonly apiKey: (() => Promise<string>) | 'transport'
   readonly baseUrl?: string
 }
 
 export function createSteamWebApi({ http, apiKey, baseUrl = BASE }: SteamWebApiOptions): SteamWebApi {
   async function call(path: string, params: Record<string, string>): Promise<unknown> {
-    const key = await apiKey()
-    if (key.trim() === '') throw new SteamApiError('unauthorized', 'No Steam Web API key is configured.')
     const url = new URL(path, baseUrl)
-    url.searchParams.set('key', key)
+    if (apiKey !== 'transport') {
+      const key = await apiKey()
+      if (key.trim() === '') throw new SteamApiError('unauthorized', 'No Steam Web API key is configured.')
+      url.searchParams.set('key', key)
+    }
     for (const [name, value] of Object.entries(params)) url.searchParams.set(name, value)
 
     let res: HttpResponse
