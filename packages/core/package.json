@@ -1,0 +1,14 @@
+{
+  "name": "@backlog-exorcist/core",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Pure domain logic: no Tauri, Vue or Node imports.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./testing": "./src/testing/fakes.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  }
+}
