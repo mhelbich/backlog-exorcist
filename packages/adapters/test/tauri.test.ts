@@ -9,6 +9,9 @@ import {
   type Invoke,
 } from '../src/tauri/index.ts'
 
+/** What kv_get answers: the value's bytes, empty for none. */
+const bytes = (value: string | undefined): ArrayBuffer => new TextEncoder().encode(value ?? '').buffer
+
 function fakeInvoke(handlers: Record<string, (args: Record<string, unknown>) => unknown>) {
   const calls: { command: string; args: Record<string, unknown> }[] = []
   const invoke: Invoke = (command, args = {}) => {
@@ -24,7 +27,7 @@ describe('tauri adapters', () => {
   it('maps storage calls to kv_* commands', async () => {
     const files = new Map<string, string>()
     const { invoke } = fakeInvoke({
-      kv_get: ({ key }) => files.get(key as string) ?? null,
+      kv_get: ({ key }) => bytes(files.get(key as string)),
       kv_set: ({ key, value }) => (files.set(key as string, value as string), null),
       kv_delete: ({ key }) => (files.delete(key as string), null),
     })
@@ -49,7 +52,7 @@ describe('tauri adapters', () => {
   it('works end to end with the library service', async () => {
     const files = new Map<string, string>()
     const { invoke } = fakeInvoke({
-      kv_get: ({ key }) => files.get(key as string) ?? null,
+      kv_get: ({ key }) => bytes(files.get(key as string)),
       kv_set: ({ key, value }) => (files.set(key as string, value as string), null),
       kv_delete: () => null,
       steam_get: () => ({ status: 200, body: { response: { games: [{ appid: 400, name: 'Portal', playtime_forever: 0 }] } } }),

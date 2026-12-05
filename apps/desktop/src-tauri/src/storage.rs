@@ -55,13 +55,20 @@ pub fn remove(dir: &Path, key: &str) -> Result<(), String> {
     }
 }
 
+/// The value's UTF-8 bytes as a raw IPC response (an ArrayBuffer in JS). That skips JSON-encoding the
+/// string on the way out, which took about 280 ms for 6 MB. Empty means no value: stored values are
+/// JSON and never empty (kv_set refuses an empty value).
 #[tauri::command]
-pub async fn kv_get(app: AppHandle, key: String) -> Result<Option<String>, String> {
-    read(&data_dir(&app)?, &key)
+pub async fn kv_get(app: AppHandle, key: String) -> Result<tauri::ipc::Response, String> {
+    let value = read(&data_dir(&app)?, &key)?;
+    Ok(tauri::ipc::Response::new(value.map(String::into_bytes).unwrap_or_default()))
 }
 
 #[tauri::command]
 pub async fn kv_set(app: AppHandle, key: String, value: String) -> Result<(), String> {
+    if value.is_empty() {
+        return Err("An empty value can't be stored; delete the key instead.".to_string());
+    }
     write(&data_dir(&app)?, &key, &value)
 }
 

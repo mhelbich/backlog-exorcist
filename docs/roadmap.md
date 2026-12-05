@@ -23,7 +23,7 @@ A desktop helper app for Steam libraries. It separates giveaway and bundle junk 
 
 Out of scope: any write to Steam.
 
-## Slice 2: organize the library through the Steam client
+## Slice 2: organize the library through the Steam client (done)
 
 Decided in [ADR 0012](adr/0012-steam-is-the-source-of-truth-for-organization.md): Steam is the source of truth for collections and hidden status. The app reads a snapshot, edits it as pending changes and applies them in batches.
 
@@ -36,11 +36,12 @@ Decided in [ADR 0012](adr/0012-steam-is-the-source-of-truth-for-organization.md)
 - [x] Collections page: create, rename and delete collections as queued edits that refer to Steam's collection IDs ([ADR 0014](adr/0014-collection-edits-refer-to-steam-ids.md), `sync.collection-edits.v1`); queued game changes follow renames and deletes. Dynamic collections and Favorites are shown read only. The Steam page reviews and applies them with the game changes: creates and renames first, deletes last.
 - [x] Automations on the Steam page: conditions on marks and app kinds (playtest, test server, tool or server, demo, soundtrack, ...), actions hide, unhide, add to a collection (`sync.automations.v1`). Running one, or all enabled ones, adds pending changes with a count of what is new; they never remove anything. Presets: the former rules per mark (which a user's saved rules replace) and "playtests and test servers → hide", off by default.
 - [x] Restart Steam in debug mode and back from the Steam page ([ADR 0013](adr/0013-app-restarts-steam-for-debug-mode.md)): closes Steam with `-shutdown`, starts it with or without `-cef-enable-debugging`, waits until the client is ready. Verified on Windows; built for Linux but not verified there yet. The manual steps stay as a fallback.
-- Reassess desktop storage with the snapshot and enrichment data ([ADR 0011](adr/0011-desktop-storage.md))
+- [x] Storage reassessed ([ADR 0011](adr/0011-desktop-storage.md#reassessment-2026-12-06)): JSON files stay through slice 3; `kv_get` returns raw bytes, which made reads up to 4.5 times faster. SQLite only when a real library loads slower than about 200 ms, a feature needs history, or one value passes about 10 MB.
 
 ## Slice 3: enrichment, scoring, triage
 
-- Store data and review enrichment: client overviews already carry review scores and purchase times; extend GetItems for tags and categories
+- Library table virtualization for several thousand rows (found in the storage reassessment)
+- Store data and review enrichment, in its own keys with a fetch time per app: client overviews already carry review scores and purchase times; extend GetItems for tags and categories
 - Junk scoring from the signals in [steam-integration.md](steam-integration.md#junk-signals), including purchases at the same second (bundles)
 - Card triage mode, keyboard-driven: left = junk, right = keep, up = play next, down = completed. Same data as the table.
 
