@@ -1,8 +1,7 @@
-import { MARKS } from '../domain/mark.ts'
 import type { LibraryEntry } from '../library/service.ts'
 import type { KeyValueStorage } from '../ports.ts'
 import { isRecord, safeJson } from '../util/json.ts'
-import { DEFAULT_SYNC_RULES, normalizeCollectionName, type SyncRules } from './rules.ts'
+import { normalizeCollectionName } from './rules.ts'
 
 /**
  * An edit to Steam's organization that the user queued in the app (ADR 0012). Nothing is written
@@ -45,22 +44,6 @@ export function shownInSnapshot(change: PendingChange, entry: LibraryEntry | und
   const steam = entry?.steam
   if (!steam) return false
   return change.kind === 'hidden' ? steam.hidden === change.hidden : steam.collections.includes(change.collection) === change.member
-}
-
-/**
- * The changes the mark rules ask for: one per marked game and rule part. Not diffed against Steam;
- * the queue and the apply plan drop what Steam already has. Only adds to collections, never removes.
- */
-export function changesFromMarks(entries: readonly LibraryEntry[], rules: SyncRules = DEFAULT_SYNC_RULES): PendingChange[] {
-  const changes: PendingChange[] = []
-  for (const mark of MARKS) {
-    const rule = rules[mark]
-    for (const { game } of entries.filter((e) => e.mark === mark)) {
-      if (rule.visibility !== 'unchanged') changes.push({ kind: 'hidden', appId: game.appId, hidden: rule.visibility === 'hide' })
-      if (rule.collection !== null) changes.push({ kind: 'collection', appId: game.appId, collection: rule.collection, member: true })
-    }
-  }
-  return changes
 }
 
 /** Checks one change from the UI or storage; throws InvalidSyncRuleError for a bad collection name. */

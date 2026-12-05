@@ -49,4 +49,4 @@ The Web API stays the baseline for the library ([0003](0003-read-library-via-ste
 - [x] Client snapshot, stored and shown in the library table (read only)
 - [x] Pending changes, bulk actions in the table, review-and-apply page
 - [ ] Collections management (create, rename, delete)
-- [ ] Automations with conditions on marks and app kinds, presets
+- [x] Automations with conditions on marks and app kinds, presets (built 2026-12-06). The presets differ from point 4: the former rules per mark come first, then playtests and test servers → hide, off by default. There is no tools preset and no "Playtests" collection; users can add both as automations.

@@ -2,6 +2,7 @@
 import type { AppKind, Mark, PendingChange, PlaytimeBucket } from '@backlog-exorcist/core'
 import type { DropdownMenuItem, TableColumn } from '@nuxt/ui'
 import { errorMessage, inDesktopApp, openGameInSteam } from '~/lib/services'
+import { kindLabels } from '~/lib/labels'
 
 interface Row {
   appId: number
@@ -353,23 +354,11 @@ const markBadge: Record<Mark, { label: string; color: 'success' | 'error' | 'inf
   completed: { label: 'Completed', color: 'warning' },
 }
 
-const kindLabel: Record<AppKind, string> = {
-  game: 'Game',
-  playtest: 'Playtest',
-  'test-server': 'Test server',
-  tool: 'Tool / server',
-  demo: 'Demo',
-  soundtrack: 'Soundtrack',
-  application: 'Software',
-  shortcut: 'Non-Steam',
-  other: 'Other',
-}
-
 /** Kind (when it isn't a plain game), hidden and "not in library" as small badges. */
 function steamBadges(row: Row) {
   const badges = []
   if (row.kind !== null && row.kind !== 'game') {
-    badges.push(h(UBadge, { color: 'neutral', variant: 'outline', size: 'sm' }, () => kindLabel[row.kind ?? 'other']))
+    badges.push(h(UBadge, { color: 'neutral', variant: 'outline', size: 'sm' }, () => kindLabels[row.kind ?? 'other']))
   }
   if (row.shared) badges.push(h(UBadge, { color: 'info', variant: 'subtle', size: 'sm', icon: 'i-lucide-users' }, () => 'Family shared'))
   if (row.hidden) badges.push(h(UBadge, { color: 'neutral', variant: 'subtle', size: 'sm', icon: 'i-lucide-eye-off' }, () => 'Hidden'))

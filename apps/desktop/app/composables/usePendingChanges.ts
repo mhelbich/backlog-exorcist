@@ -58,10 +58,11 @@ export function usePendingChanges() {
         await steamSync.clearPending()
         return []
       }),
-    queueFromMarks: async (): Promise<number | null> => {
+    /** Queues what the given automations (or every enabled one) ask for; returns how many changes were added. */
+    runAutomations: async (ids?: readonly string[]): Promise<number | null> => {
       let added: number | null = null
       await run(toast, async () => {
-        const result = await steamSync.queueFromMarks()
+        const result = await steamSync.runAutomations(ids)
         added = result.added
         return result.pending
       })

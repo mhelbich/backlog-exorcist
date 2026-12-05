@@ -3,7 +3,6 @@ import type { LibraryService } from '../library/service.ts'
 import { NoProfileError } from '../library/service.ts'
 import type { KeyValueStorage, SteamClientBridge } from '../ports.ts'
 import {
-  changesFromMarks,
   loadPendingChanges,
   mergeChanges,
   normalizeChange,
@@ -13,7 +12,14 @@ import {
   type PendingChange,
 } from './changes.ts'
 import { changeCount, judgeChange, planChanges, plannedChanges, verifySync, type SyncFailure, type SyncPlan } from './plan.ts'
-import { loadSyncRules, resetSyncRules, saveSyncRules, type SyncRules } from './rules.ts'
+import {
+  changesFromAutomations,
+  isComplete,
+  loadAutomations,
+  resetAutomations,
+  saveAutomations,
+  type Automation,
+} from './automations.ts'
 
 export interface SyncPreview {
   readonly plan: SyncPlan
@@ -39,7 +45,7 @@ export interface SteamSyncDeps {
 
 /**
  * Pending changes to Steam's organization (ADR 0012): queued in the app, reviewed against fresh
- * client state, applied in a batch and read back. The mark rules only add to the queue.
+ * client state, applied in a batch and read back. Automations only add to the queue.
  */
 export function createSteamSyncService({ bridge, library, storage }: SteamSyncDeps) {
   async function entriesByApp() {
@@ -87,10 +93,11 @@ export function createSteamSyncService({ bridge, library, storage }: SteamSyncDe
       return status
     },
 
-    getRules: () => loadSyncRules(storage),
-    /** Validates and stores the rules; throws InvalidSyncRuleError for unusable input. */
-    saveRules: (rules: SyncRules) => saveSyncRules(storage, rules),
-    resetRules: () => resetSyncRules(storage),
+    /** The user's automations; the presets (or their old rules per mark) until they save their own. */
+    getAutomations: () => loadAutomations(storage),
+    /** Validates and stores them; throws InvalidSyncRuleError for unusable input. */
+    saveAutomations: (automations: readonly Automation[]) => saveAutomations(storage, automations),
+    resetAutomations: () => resetAutomations(storage),
 
     pending: () => loadPendingChanges(storage),
     /** Queues edits; throws InvalidSyncRuleError for a bad collection name. Nothing is written to Steam. */
@@ -104,12 +111,18 @@ export function createSteamSyncService({ bridge, library, storage }: SteamSyncDe
       await savePendingChanges(storage, [])
     },
 
-    /** Queues what the mark rules ask for. Returns the queue and how many changes it gained. */
-    async queueFromMarks(): Promise<{ pending: PendingChange[]; added: number }> {
+    /**
+     * Queues what the given automations ask for, or every enabled one when `ids` is left out.
+     * Incomplete automations are skipped. Returns the queue and how many changes it gained.
+     * Nothing is written to Steam.
+     */
+    async runAutomations(ids?: readonly string[]): Promise<{ pending: PendingChange[]; added: number }> {
       const view = await library.getLibrary()
       if (view === null) throw new NoProfileError()
+      const all = await loadAutomations(storage)
+      const chosen = all.filter((a) => isComplete(a) && (ids === undefined ? a.enabled : ids.includes(a.id)))
       const before = await loadPendingChanges(storage)
-      const pending = await queue(changesFromMarks(view.entries, await loadSyncRules(storage)))
+      const pending = await queue(changesFromAutomations(view.entries, chosen))
       return { pending, added: withoutChanges(pending, before).length }
     },
 

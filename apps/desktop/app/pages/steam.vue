@@ -1,16 +1,11 @@
 <script setup lang="ts">
 import {
   describeChange,
-  MARKS,
-  type Mark,
-  type MarkRule,
   type PendingChange,
   type SteamClientStatus,
   type SyncGame,
   type SyncPreview,
   type SyncResult,
-  type SyncRules,
-  type VisibilityRule,
 } from '@backlog-exorcist/core'
 import { errorMessage, inDesktopApp, steamSync } from '~/lib/services'
 
@@ -19,10 +14,8 @@ const preview = ref<SyncPreview | null>(null)
 const result = ref<SyncResult | null>(null)
 const busy = ref<'checking' | 'applying' | 'restarting' | null>(null)
 const error = ref<string | null>(null)
-const rules = ref<SyncRules | null>(null)
-const toast = useToast()
 const { view, load: loadLibrary } = useLibrary()
-const { pending, ready, reload, discard, clear, queueFromMarks } = usePendingChanges()
+const { pending, ready, reload, discard, clear } = usePendingChanges()
 
 /** Check the connection and, when it's there, diff the queue against fresh state. Only reads. */
 async function check() {
@@ -67,7 +60,6 @@ onMounted(async () => {
   if (!inDesktopApp) return
   if (!view.value) await loadLibrary()
   await ready()
-  rules.value = await steamSync.getRules().catch(() => null)
   await check()
 })
 
@@ -143,48 +135,6 @@ const sections = computed<Section[]>(() => {
   ]
   return all.filter((s) => s.games.length > 0)
 })
-
-// ---- rules ---------------------------------------------------------------
-const markLabels: Record<Mark, string> = { keep: 'Keep', junk: 'Junk', 'play-next': 'Play next', completed: 'Completed' }
-const visibilityItems = [
-  { label: "Don't change", value: 'unchanged' },
-  { label: 'Hide', value: 'hide' },
-  { label: 'Unhide', value: 'unhide' },
-] satisfies { label: string; value: VisibilityRule }[]
-
-/** Steam collections games can be added to, plus names already used in the rules. */
-const collectionNames = computed(() => {
-  const names = new Set((view.value?.collections ?? []).filter((c) => c.writable).map((c) => c.name))
-  for (const mark of MARKS) {
-    const name = rules.value?.[mark].collection
-    if (name) names.add(name)
-  }
-  return [...names].sort((a, b) => a.localeCompare(b))
-})
-
-async function updateRule(mark: Mark, patch: Partial<MarkRule>) {
-  if (!rules.value) return
-  try {
-    rules.value = await steamSync.saveRules({ ...rules.value, [mark]: { ...rules.value[mark], ...patch } })
-  } catch (e) {
-    toast.add({ title: 'Could not save the rule', description: errorMessage(e), color: 'error' })
-  }
-}
-
-async function resetRules() {
-  rules.value = await steamSync.resetRules()
-}
-
-async function queueMarks() {
-  const added = await queueFromMarks()
-  if (added === null) return
-  result.value = null
-  toast.add({
-    title: added === 0 ? 'Nothing new to queue' : `Queued ${added} change${added === 1 ? '' : 's'} from your marks`,
-    description: added === 0 ? 'Steam (as last read) or the queue already has what your marks ask for.' : 'Review them above, then apply.',
-    color: added === 0 ? 'neutral' : 'success',
-  })
-}
 
 const launchCommand = '& "C:\\Program Files (x86)\\Steam\\steam.exe" -cef-enable-debugging'
 
@@ -365,7 +315,7 @@ async function restart() {
       </template>
 
       <p v-if="pending.length === 0" class="text-sm text-muted">
-        Nothing queued. Select games in the library and use the <em>Steam</em> menu, or queue changes from your marks below.
+        Nothing queued. Select games in the library and use the <em>Steam</em> menu, or queue them with the automations below.
       </p>
 
       <!-- Reviewed: what applying will actually write -->
@@ -438,44 +388,7 @@ async function restart() {
       </div>
     </UCard>
 
-    <!-- Mark rules -->
-    <UCard v-if="rules">
-      <template #header>
-        <div class="flex items-center justify-between gap-4">
-          <h2 class="font-semibold">Changes from your marks</h2>
-          <div class="flex items-center gap-2">
-            <UButton color="neutral" variant="ghost" icon="i-lucide-rotate-ccw" @click="resetRules">Restore defaults</UButton>
-            <UButton icon="i-lucide-list-plus" :disabled="!view" @click="queueMarks">Queue changes</UButton>
-          </div>
-        </div>
-      </template>
-      <div class="grid grid-cols-[7rem_10rem_1fr] items-center gap-3 text-sm">
-        <span class="text-muted">Games marked</span>
-        <span class="text-muted">In Steam</span>
-        <span class="text-muted">Add to collection</span>
-        <template v-for="mark in MARKS" :key="mark">
-          <span class="font-medium">{{ markLabels[mark] }}</span>
-          <USelect
-            :model-value="rules[mark].visibility"
-            :items="visibilityItems"
-            @update:model-value="(v) => updateRule(mark, { visibility: v })"
-          />
-          <UInputMenu
-            :model-value="rules[mark].collection ?? undefined"
-            :items="collectionNames"
-            placeholder="None"
-            create-item
-            clear
-            @update:model-value="(v) => updateRule(mark, { collection: v ?? null })"
-            @create="(name) => updateRule(mark, { collection: name })"
-            @clear="() => updateRule(mark, { collection: null })"
-          />
-        </template>
-      </div>
-      <p class="mt-3 text-xs text-muted">
-        Queuing adds these to the pending changes; nothing is applied yet. Rules only add: they never take games out of collections
-        and never touch unmarked games. Collections that don't exist yet are created when you apply.
-      </p>
-    </UCard>
+    <!-- Automations -->
+    <AutomationsCard v-if="inDesktopApp" />
   </div>
 </template>

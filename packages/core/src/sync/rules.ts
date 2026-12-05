@@ -1,11 +1,9 @@
 import { MARKS, type Mark } from '../domain/mark.ts'
-import type { KeyValueStorage } from '../ports.ts'
-import { isRecord, safeJson } from '../util/json.ts'
+import { isRecord } from '../util/json.ts'
 
 /**
- * What syncing does with the games that carry a mark. Editable by the user; the defaults are a
- * preset. Whatever the rules say, syncing stays additive: it never removes a game from a
- * collection, and it never touches unmarked games.
+ * Shared by automations: what to do with a game's hidden status. The per-mark rules below are the
+ * format before automations (sync.rules.v1); they're read only to carry a user's settings over.
  */
 export const VISIBILITY_RULES = ['unchanged', 'hide', 'unhide'] as const
 export type VisibilityRule = (typeof VISIBILITY_RULES)[number]
@@ -51,17 +49,6 @@ function isVisibilityRule(value: unknown): value is VisibilityRule {
   return typeof value === 'string' && (VISIBILITY_RULES as readonly string[]).includes(value)
 }
 
-/** Validates rules from the UI: every mark, a known visibility, a usable collection name. */
-export function normalizeSyncRules(rules: SyncRules): SyncRules {
-  const out = {} as Record<Mark, MarkRule>
-  for (const mark of MARKS) {
-    const rule = rules[mark]
-    if (!isVisibilityRule(rule.visibility)) throw new InvalidSyncRuleError(`Unknown visibility rule for ${mark}.`)
-    out[mark] = { visibility: rule.visibility, collection: normalizeCollectionName(rule.collection) }
-  }
-  return out
-}
-
 /** Reads stored rules leniently: anything missing or broken falls back to the default for that mark. */
 export function parseSyncRules(raw: unknown): SyncRules {
   const out = { ...DEFAULT_SYNC_RULES } as Record<Mark, MarkRule>
@@ -82,19 +69,4 @@ export function parseSyncRules(raw: unknown): SyncRules {
   return out
 }
 
-const KEY = 'sync.rules.v1'
-
-export async function loadSyncRules(storage: KeyValueStorage): Promise<SyncRules> {
-  return parseSyncRules(safeJson(await storage.get(KEY)))
-}
-
-export async function saveSyncRules(storage: KeyValueStorage, rules: SyncRules): Promise<SyncRules> {
-  const normalized = normalizeSyncRules(rules)
-  await storage.set(KEY, JSON.stringify(normalized))
-  return normalized
-}
-
-export async function resetSyncRules(storage: KeyValueStorage): Promise<SyncRules> {
-  await storage.delete(KEY)
-  return DEFAULT_SYNC_RULES
-}
+export const LEGACY_RULES_KEY = 'sync.rules.v1'

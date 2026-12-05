@@ -1,24 +1,33 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import {
   APP_TYPE,
+  automationsFromRules,
   changeCount,
-  changesFromMarks,
+  changesFromAutomations,
   createLibraryService,
   createSteamSyncService,
   createSteamWebApi,
+  DEFAULT_AUTOMATIONS,
   DEFAULT_SYNC_RULES,
   InvalidSyncRuleError,
+  isComplete,
+  loadAutomations,
   mergeChanges,
+  newAutomation,
+  normalizeAutomations,
   NoProfileError,
+  parseAutomations,
   parsePendingChanges,
   parseSyncRules,
   planChanges,
+  previewAutomation,
+  saveAutomations,
   withoutChanges,
+  type Automation,
   type ClientApp,
   type LibraryService,
   type PendingChange,
   type SteamClientCollection,
-  type SyncRules,
 } from '../src/index.ts'
 import { FakeHttpClient, FakeSteamClientBridge, MemoryStorage } from '../src/testing/fakes.ts'
 import { ownedGamesResponse, TEST_KEY, TEST_STEAM_ID } from './fixtures/steam.ts'
@@ -27,6 +36,8 @@ const WARFRAME = 230410
 const ORI = 1057090
 const PORTAL = 400
 const NAMELESS = 999999
+const PLAYTEST = 555001
+const TEST_SERVER = 555002
 
 function collection(partial: Partial<SteamClientCollection> & Pick<SteamClientCollection, 'name'>): SteamClientCollection {
   return { id: `uc-${partial.name}`, dynamic: false, editable: true, appIds: [], ...partial }
@@ -54,6 +65,16 @@ const member = (appId: number, name: string, isMember = true): PendingChange => 
   appId,
   collection: name,
   member: isMember,
+})
+
+const automation = (partial: Partial<Automation>): Automation => ({
+  id: 'test',
+  enabled: true,
+  marks: [],
+  kinds: [],
+  visibility: 'unchanged',
+  collection: null,
+  ...partial,
 })
 
 describe('pending changes', () => {
@@ -104,15 +125,17 @@ describe('pending changes', () => {
     })
   })
 
-  describe('changesFromMarks', () => {
-    it('follows the default rules: junk hidden, play next unhidden and collected, completed collected', async () => {
+  describe('automations', () => {
+    const enabled = DEFAULT_AUTOMATIONS.filter((a) => a.enabled)
+
+    it('presets: junk hidden, play next unhidden and collected, completed collected', async () => {
       await library.setMark([ORI], 'junk')
       await library.setMark([PORTAL], 'play-next')
       await library.setMark([WARFRAME], 'completed')
       await library.setMark([NAMELESS], 'keep')
 
       const view = await library.getLibrary()
-      expect(changesFromMarks(view?.entries ?? [])).toEqual([
+      expect(changesFromAutomations(view?.entries ?? [], enabled)).toEqual([
         hide(ORI),
         hide(PORTAL, false),
         member(PORTAL, 'Play next'),
@@ -120,19 +143,82 @@ describe('pending changes', () => {
       ])
     })
 
-    it('follows the user: keep into a collection, completed hidden, play next left alone', async () => {
-      await library.setMark([WARFRAME], 'keep')
-      await library.setMark([ORI], 'completed')
-      await library.setMark([PORTAL], 'play-next')
-      const rules: SyncRules = {
-        ...DEFAULT_SYNC_RULES,
-        keep: { visibility: 'unchanged', collection: 'Games' },
-        completed: { visibility: 'hide', collection: null },
-        'play-next': { visibility: 'unchanged', collection: null },
-      }
+    it('match app kinds from the last Steam read, alone or together with marks', async () => {
+      bridge.apps.push(
+        { ...app(PLAYTEST, 'Deadzone Playtest'), appType: APP_TYPE.beta },
+        app(TEST_SERVER, 'Rainbow Six Siege - Test Server'),
+      )
+      const playtests = automation({ kinds: ['playtest', 'test-server'], visibility: 'hide' })
+      const keptGames = automation({ marks: ['keep'], kinds: ['game'], collection: 'Keepers' })
+      await library.setMark([WARFRAME, TEST_SERVER], 'keep')
 
-      const view = await library.getLibrary()
-      expect(changesFromMarks(view?.entries ?? [], rules)).toEqual([member(WARFRAME, 'Games'), hide(ORI)])
+      // Kinds come from the Steam client: before a read, nothing matches them.
+      expect(changesFromAutomations((await library.getLibrary())?.entries ?? [], [playtests])).toEqual([])
+
+      await library.readFromSteam()
+      const entries = (await library.getLibrary())?.entries ?? []
+      expect(changesFromAutomations(entries, [playtests])).toEqual([hide(PLAYTEST), hide(TEST_SERVER)])
+      // The test server is marked keep too, but it isn't a game.
+      expect(changesFromAutomations(entries, [keptGames])).toEqual([member(WARFRAME, 'Keepers')])
+    })
+
+    it('do nothing until they have a condition and an action', async () => {
+      await library.setMark([ORI], 'junk')
+      const entries = (await library.getLibrary())?.entries ?? []
+      const noCondition = automation({ visibility: 'hide' })
+      const noAction = automation({ marks: ['junk'] })
+      expect([isComplete(noCondition), isComplete(noAction), isComplete(newAutomation())]).toEqual([false, false, false])
+      expect(changesFromAutomations(entries, [noCondition, noAction])).toEqual([])
+    })
+
+    it('let the later automation win when two disagree', async () => {
+      await library.setMark([ORI], 'junk')
+      const entries = (await library.getLibrary())?.entries ?? []
+      const later = automation({ id: 'later', marks: ['junk'], visibility: 'unhide' })
+      expect(mergeChanges([], changesFromAutomations(entries, [...enabled, later]))).toEqual([hide(ORI, false)])
+    })
+
+    it('preview matching games and only the changes that are new', async () => {
+      await library.setMark([ORI, PORTAL, WARFRAME], 'junk')
+      bridge.hidden.add(PORTAL)
+      await library.readFromSteam()
+      const entries = (await library.getLibrary())?.entries ?? []
+      const junk = automation({ marks: ['junk'], visibility: 'hide' })
+      // Portal is hidden already and Ori is queued: only Warframe is new.
+      expect(previewAutomation(entries, junk, [hide(ORI)])).toEqual({ games: 3, changes: 1 })
+    })
+
+    it('are validated when saved and read leniently', () => {
+      expect(normalizeAutomations([automation({ marks: ['junk', 'junk', 'nope' as never], collection: '  Junk  ' })])).toEqual([
+        automation({ marks: ['junk'], collection: 'Junk' }),
+      ])
+      expect(() => normalizeAutomations([automation({}), automation({})])).toThrow(InvalidSyncRuleError)
+      expect(() => normalizeAutomations([automation({ id: 'Bad ID' })])).toThrow(InvalidSyncRuleError)
+      expect(() => normalizeAutomations([automation({ collection: 'a\nb' })])).toThrow(InvalidSyncRuleError)
+
+      expect(
+        parseAutomations([
+          automation({ id: 'ok', kinds: ['playtest'], visibility: 'hide' }),
+          { id: 'ok', visibility: 'hide' },
+          { id: 'x', visibility: 'explode' },
+          { id: 'y', visibility: 'hide', collection: 'a\nb' },
+          null,
+        ]),
+      ).toEqual([automation({ id: 'ok', kinds: ['playtest'], visibility: 'hide' })])
+      expect(parseAutomations('nope')).toEqual(DEFAULT_AUTOMATIONS)
+    })
+
+    it('take over the former rules per mark until the user saves', async () => {
+      await storage.set('sync.rules.v1', JSON.stringify({ ...DEFAULT_SYNC_RULES, keep: { visibility: 'unchanged', collection: 'Keepers' }, junk: { visibility: 'unchanged', collection: null } }))
+      const migrated = await loadAutomations(storage)
+      expect(migrated.map((a) => a.id)).toEqual(['keep', 'play-next', 'completed', 'playtests'])
+      expect(migrated[0]).toEqual(automation({ id: 'keep', marks: ['keep'], collection: 'Keepers' }))
+      expect(migrated.at(-1)?.enabled).toBe(false)
+
+      await saveAutomations(storage, migrated)
+      await expect(storage.get('sync.rules.v1')).resolves.toBeNull()
+      await expect(loadAutomations(storage)).resolves.toEqual(migrated)
+      expect(automationsFromRules(parseSyncRules(null)).map((a) => a.id)).toEqual(DEFAULT_AUTOMATIONS.map((a) => a.id))
     })
   })
 
@@ -245,16 +331,20 @@ describe('pending changes', () => {
       await expect(sync.pending()).resolves.toEqual([])
     })
 
-    it('queues what the mark rules ask for, once', async () => {
+    it('queues what the enabled automations ask for, once', async () => {
       await library.setMark([ORI], 'junk')
       await library.setMark([PORTAL], 'play-next')
       bridge.hidden.add(PORTAL)
+      bridge.apps.push({ ...app(PLAYTEST, 'Deadzone Playtest'), appType: APP_TYPE.beta })
       await library.readFromSteam()
       const sync = createSteamSyncService({ bridge, library, storage })
 
-      const first = await sync.queueFromMarks()
+      // The playtests preset is off, so the playtest stays untouched.
+      const first = await sync.runAutomations()
       expect(first).toEqual({ pending: [hide(ORI), hide(PORTAL, false), member(PORTAL, 'Play next')], added: 3 })
-      await expect(sync.queueFromMarks()).resolves.toMatchObject({ added: 0 })
+      await expect(sync.runAutomations()).resolves.toMatchObject({ added: 0 })
+      // Run by ID, a disabled automation runs too.
+      await expect(sync.runAutomations(['playtests'])).resolves.toMatchObject({ added: 1 })
     })
 
     it('needs a loaded library before it can preview', async () => {
@@ -293,22 +383,21 @@ describe('pending changes', () => {
     })
   })
 
-  describe('rules', () => {
+  describe('stored automations and the former rules', () => {
     it('are stored, validated and reset by the service', async () => {
       const sync = createSteamSyncService({ bridge, library, storage })
-      await expect(sync.getRules()).resolves.toEqual(DEFAULT_SYNC_RULES)
+      await expect(sync.getAutomations()).resolves.toEqual(DEFAULT_AUTOMATIONS)
 
-      const saved = await sync.saveRules({ ...DEFAULT_SYNC_RULES, keep: { visibility: 'unchanged', collection: '  Keepers  ' } })
-      expect(saved.keep.collection).toBe('Keepers')
-      await expect(sync.getRules()).resolves.toEqual(saved)
+      const saved = await sync.saveAutomations([automation({ id: 'keep', marks: ['keep'], collection: '  Keepers  ' })])
+      expect(saved[0]?.collection).toBe('Keepers')
+      await expect(sync.getAutomations()).resolves.toEqual(saved)
 
       await library.setMark([WARFRAME], 'keep')
-      expect((await sync.queueFromMarks()).pending).toEqual([member(WARFRAME, 'Keepers')])
+      expect((await sync.runAutomations()).pending).toEqual([member(WARFRAME, 'Keepers')])
 
-      await expect(sync.saveRules({ ...DEFAULT_SYNC_RULES, keep: { visibility: 'unchanged', collection: 'a\nb' } })).rejects.toBeInstanceOf(InvalidSyncRuleError)
-      await expect(sync.saveRules({ ...DEFAULT_SYNC_RULES, keep: { visibility: 'unchanged', collection: 'x'.repeat(101) } })).rejects.toBeInstanceOf(InvalidSyncRuleError)
-      await expect(sync.resetRules()).resolves.toEqual(DEFAULT_SYNC_RULES)
-      await expect(sync.getRules()).resolves.toEqual(DEFAULT_SYNC_RULES)
+      await expect(sync.saveAutomations([automation({ collection: 'x'.repeat(101) })])).rejects.toBeInstanceOf(InvalidSyncRuleError)
+      await expect(sync.resetAutomations()).resolves.toEqual(DEFAULT_AUTOMATIONS)
+      await expect(sync.getAutomations()).resolves.toEqual(DEFAULT_AUTOMATIONS)
     })
 
     it('fall back to the default per mark when stored data is broken', () => {
