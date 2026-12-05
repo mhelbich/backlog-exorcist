@@ -1,0 +1,15 @@
+{
+  "name": "@backlog-exorcist/cli",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Dev CLI to exercise core against the real Steam API.",
+  "scripts": {
+    "bx": "node --env-file-if-exists=../../.env src/main.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@backlog-exorcist/adapters": "workspace:*",
+    "@backlog-exorcist/core": "workspace:*"
+  }
+}
