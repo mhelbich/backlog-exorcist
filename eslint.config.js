@@ -2,6 +2,7 @@
 import js from '@eslint/js'
 import globals from 'globals'
 import tseslint from 'typescript-eslint'
+import pluginVue from 'eslint-plugin-vue'
 
 export default tseslint.config(
   { ignores: ['**/node_modules/**', '**/dist/**', '**/.nuxt/**', '**/.output/**', '**/target/**', '**/coverage/**', '**/src-tauri/gen/**'] },
@@ -27,6 +28,28 @@ export default tseslint.config(
         ],
       }],
     },
+  },
+  // Vue SFCs: Vue rules plus syntax-level TS rules. Type-aware linting of .vue files would need the
+  // Vue language plugin in the TS server; `vue-tsc` (pnpm typecheck) covers the types instead.
+  ...pluginVue.configs['flat/recommended'],
+  {
+    files: ['**/*.vue'],
+    extends: [tseslint.configs.disableTypeChecked],
+    languageOptions: {
+      parserOptions: { parser: tseslint.parser, extraFileExtensions: ['.vue'], sourceType: 'module' },
+      globals: globals.browser,
+    },
+    rules: {
+      // Nuxt auto-imports (ref, computed, useToast, …) are globals the linter can't see; vue-tsc checks them.
+      'no-undef': 'off',
+      'vue/max-attributes-per-line': 'off',
+      'vue/singleline-html-element-content-newline': 'off',
+    },
+  },
+  {
+    // Nuxt routes and the root component are named by file convention.
+    files: ['apps/desktop/app/pages/**/*.vue', 'apps/desktop/app/app.vue'],
+    rules: { 'vue/multi-word-component-names': 'off' },
   },
   {
     files: ['**/*.js', '*.config.ts', 'packages/*/vitest.config.ts'],
