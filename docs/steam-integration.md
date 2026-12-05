@@ -19,7 +19,7 @@ What's known about getting data into and out of Steam. Decisions based on these 
 Unofficial, used for writes ([ADR 0004](adr/0004-write-via-steam-client-devtools.md)). Verified on 2026-12-05 against the current Windows client. Steam updates can change any of it. The ban risk is considered low, since it changes only the user's own library view.
 
 **Connecting**
-- Close Steam fully (`steam.exe -shutdown`), then start it with `-cef-enable-debugging`. The devtools then listen on `127.0.0.1:8080`.
+- Close Steam fully (`steam.exe -shutdown`), then start it with `-cef-enable-debugging`. The devtools then listen on `127.0.0.1:8080`. The app does this itself ([ADR 0013](adr/0013-app-restarts-steam-for-debug-mode.md)): the path is in `HKCU\Software\Valve\Steam`, value `SteamExe` on Windows (forward slashes, lower case).
 - `GET http://127.0.0.1:8080/json` lists the targets. The client's main JS context is the one titled `SharedJSContext` (URL `https://steamloopback.host/index.html?...`). The other targets are menus and the visible windows.
 - Connect to its `webSocketDebuggerUrl` and send `Runtime.evaluate` with `awaitPromise: true, returnByValue: true`.
 - Steam starts its browser process with `--remote-allow-origins=*`, so WebSocket connections with any Origin header (or none) are accepted. `/json` sends no CORS headers, so a web page can't read the target list.

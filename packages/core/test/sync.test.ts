@@ -267,6 +267,32 @@ describe('pending changes', () => {
     })
   })
 
+  describe('restarting Steam', () => {
+    const noWait = { wait: () => Promise.resolve() }
+
+    it('waits in debug mode until the client has loaded', async () => {
+      const sync = createSteamSyncService({ bridge, library, storage })
+      bridge.afterRestart = [{ kind: 'api-changed', missing: ['appStore.allApps'] }, { kind: 'unavailable' }, { kind: 'ready' }]
+      await expect(sync.restartSteam(true, noWait)).resolves.toEqual({ kind: 'ready' })
+      expect(bridge.calls).toEqual(['restart(true)'])
+    })
+
+    it('gives up after the attempts and reports the last status', async () => {
+      const sync = createSteamSyncService({ bridge, library, storage })
+      bridge.afterRestart = [{ kind: 'unavailable' }]
+      const waits: number[] = []
+      const status = await sync.restartSteam(true, { attempts: 3, wait: (ms) => (waits.push(ms), Promise.resolve()) })
+      expect(status).toEqual({ kind: 'unavailable' })
+      expect(waits).toEqual([1000, 1000])
+    })
+
+    it("doesn't wait when restarting normally", async () => {
+      const sync = createSteamSyncService({ bridge, library, storage })
+      await expect(sync.restartSteam(false, noWait)).resolves.toEqual({ kind: 'unavailable' })
+      expect(bridge.calls).toEqual(['restart(false)'])
+    })
+  })
+
   describe('rules', () => {
     it('are stored, validated and reset by the service', async () => {
       const sync = createSteamSyncService({ bridge, library, storage })

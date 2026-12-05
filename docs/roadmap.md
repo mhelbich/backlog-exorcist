@@ -35,7 +35,7 @@ Decided in [ADR 0012](adr/0012-steam-is-the-source-of-truth-for-organization.md)
 - [x] Pending changes: a "Steam" menu for selected games in the table (hide, unhide, add to an existing or new collection, remove from one) queues changes (`sync.pending.v1`, the last edit per app and collection wins, edits the snapshot already shows are dropped). Pending changes show as badges in the table and as a count in the header. The Steam page lists the queue, reviews it against fresh state (already done, can't be applied, to write), applies in a batch and reads back; applied changes leave the queue, failed ones stay. The mark rules now queue changes instead of writing directly.
 - Collections management: create, rename, delete; dynamic collections shown read only
 - Automations: conditions on marks and app kinds (playtest, test server, tool or server, demo, soundtrack), actions hide, unhide, add to a collection; running them adds pending changes. Presets include the current rules per mark plus playtests and servers.
-- A button that restarts Steam in debug mode (and back), instead of the manual instructions
+- [x] Restart Steam in debug mode and back from the Steam page ([ADR 0013](adr/0013-app-restarts-steam-for-debug-mode.md)): closes Steam with `-shutdown`, starts it with or without `-cef-enable-debugging`, waits until the client is ready. Verified on Windows; built for Linux but not verified there yet. The manual steps stay as a fallback.
 - Reassess desktop storage with the snapshot and enrichment data ([ADR 0011](adr/0011-desktop-storage.md))
 
 ## Slice 3: enrichment, scoring, triage

@@ -199,7 +199,7 @@ pub fn validate_name(name: &str) -> Result<(), String> {
 const NOT_RUNNING: &str =
     "Steam isn't reachable in debug mode. Start Steam with -cef-enable-debugging and try again.";
 
-async fn target_url() -> Result<Option<String>, String> {
+pub(crate) async fn target_url() -> Result<Option<String>, String> {
     let http = reqwest::Client::builder()
         .no_proxy()
         .timeout(Duration::from_secs(3))

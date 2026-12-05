@@ -17,7 +17,7 @@ import { errorMessage, inDesktopApp, steamSync } from '~/lib/services'
 const status = ref<SteamClientStatus | null>(null)
 const preview = ref<SyncPreview | null>(null)
 const result = ref<SyncResult | null>(null)
-const busy = ref<'checking' | 'applying' | null>(null)
+const busy = ref<'checking' | 'applying' | 'restarting' | null>(null)
 const error = ref<string | null>(null)
 const rules = ref<SyncRules | null>(null)
 const toast = useToast()
@@ -187,6 +187,32 @@ async function queueMarks() {
 }
 
 const launchCommand = '& "C:\\Program Files (x86)\\Steam\\steam.exe" -cef-enable-debugging'
+
+// ---- restart -------------------------------------------------------------
+/** Which restart the confirmation dialog asks about; null while it's closed. */
+const restartAsk = ref<'debug' | 'normal' | null>(null)
+const restartOpen = computed({
+  get: () => restartAsk.value !== null,
+  set: (open: boolean) => {
+    if (!open) restartAsk.value = null
+  },
+})
+
+async function restart() {
+  const debug = restartAsk.value === 'debug'
+  restartAsk.value = null
+  busy.value = 'restarting'
+  error.value = null
+  try {
+    status.value = await steamSync.restartSteam(debug)
+  } catch (e) {
+    error.value = errorMessage(e)
+    status.value = await steamSync.status().catch(() => null)
+  } finally {
+    busy.value = null
+  }
+  if (status.value?.kind === 'ready') await check()
+}
 </script>
 
 <template>
@@ -222,19 +248,34 @@ const launchCommand = '& "C:\\Program Files (x86)\\Steam\\steam.exe" -cef-enable
         </div>
       </template>
 
-      <div v-if="status?.kind === 'unavailable'" class="flex flex-col gap-3 text-sm">
+      <p v-if="busy === 'restarting'" class="flex items-center gap-2 text-sm">
+        <UIcon name="i-lucide-loader-circle" class="size-4 animate-spin" />
+        Restarting Steam… this can take a minute while it closes and loads your library.
+      </p>
+
+      <div v-else-if="status?.kind === 'unavailable'" class="flex flex-col gap-3 text-sm">
         <p>
           Reading from Steam and applying changes happens in the running Steam client, which only accepts it in debug mode.
-          Changes can be queued without it. Turn debug mode on just for applying:
+          Changes can be queued without it. Turn debug mode on just for applying.
         </p>
-        <ol class="list-inside list-decimal space-y-1">
-          <li>Exit Steam completely (Steam → Exit, not just closing the window).</li>
-          <li>
-            Start it with the <code>-cef-enable-debugging</code> option, for example from PowerShell:
-            <pre class="mt-1 overflow-x-auto rounded bg-elevated p-2 text-xs">{{ launchCommand }}</pre>
-          </li>
-          <li>Wait until the library has loaded, then click <em>Check again</em>.</li>
-        </ol>
+        <div>
+          <UButton icon="i-lucide-power" :disabled="!inDesktopApp || busy !== null" @click="restartAsk = 'debug'">
+            Restart Steam in debug mode
+          </UButton>
+        </div>
+        <UCollapsible>
+          <UButton color="neutral" variant="link" trailing-icon="i-lucide-chevron-down" class="px-0">Or do it yourself</UButton>
+          <template #content>
+            <ol class="mt-2 list-inside list-decimal space-y-1">
+              <li>Exit Steam completely (Steam → Exit, not just closing the window).</li>
+              <li>
+                Start it with the <code>-cef-enable-debugging</code> option, for example from PowerShell:
+                <pre class="mt-1 overflow-x-auto rounded bg-elevated p-2 text-xs">{{ launchCommand }}</pre>
+              </li>
+              <li>Wait until the library has loaded, then click <em>Check again</em>.</li>
+            </ol>
+          </template>
+        </UCollapsible>
       </div>
 
       <UAlert
@@ -252,10 +293,26 @@ const launchCommand = '& "C:\\Program Files (x86)\\Steam\\steam.exe" -cef-enable
         variant="subtle"
         icon="i-lucide-shield-alert"
         title="Debug mode is on"
-        description="While it's on, other programs on this computer can control Steam. When you're done, exit Steam and start it normally."
+        description="While it's on, other programs on this computer can control Steam. When you're done, restart Steam normally."
+        :actions="[
+          { label: 'Restart Steam normally', icon: 'i-lucide-power', color: 'warning', variant: 'outline', disabled: busy !== null, onClick: () => (restartAsk = 'normal') },
+        ]"
       />
 
       <p v-else class="text-sm text-muted">Checking…</p>
+
+      <UModal
+        v-model:open="restartOpen"
+        :title="restartAsk === 'debug' ? 'Restart Steam in debug mode?' : 'Restart Steam normally?'"
+        description="Steam closes, like Steam → Exit, and starts again. Close any game first: Steam may close it too. Downloads pause until it's back."
+      >
+        <template #footer>
+          <div class="flex w-full justify-end gap-2">
+            <UButton color="neutral" variant="ghost" @click="restartAsk = null">Cancel</UButton>
+            <UButton icon="i-lucide-power" @click="restart">Restart Steam</UButton>
+          </div>
+        </template>
+      </UModal>
     </UCard>
 
     <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-triangle-alert" title="Something went wrong" :description="error" />

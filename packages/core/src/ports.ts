@@ -53,6 +53,11 @@ export interface SteamClientBridge {
   addToCollection(name: string, appIds: readonly number[]): Promise<void>
   /** Takes apps out of the static user collection with this name; does nothing if there's none. */
   removeFromCollection(name: string, appIds: readonly number[]): Promise<void>
+  /**
+   * Closes the Steam client (like Steam → Exit) and starts it again, in debug mode or normally.
+   * In debug mode it resolves once the devtools answer; the client may still be loading.
+   */
+  restart(debug: boolean): Promise<void>
 }
 
 export const systemClock: Clock = { now: () => new Date() }

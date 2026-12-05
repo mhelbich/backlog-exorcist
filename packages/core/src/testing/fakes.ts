@@ -66,8 +66,11 @@ export class FakeSteamClientBridge implements SteamClientBridge {
   unlisted: ClientApp[] = []
   readonly calls: string[] = []
   #nextId = 1
+  #statuses: SteamClientStatus[] = []
 
   status(): Promise<SteamClientStatus> {
+    const next = this.#statuses.shift()
+    if (next) this.statusValue = next
     return Promise.resolve(this.statusValue)
   }
 
@@ -109,6 +112,18 @@ export class FakeSteamClientBridge implements SteamClientBridge {
     if (!target) return Promise.resolve()
     const drop = new Set(appIds.filter((id) => !this.ignore.has(id)))
     this.collections = this.collections.map((c) => (c === target ? { ...c, appIds: c.appIds.filter((id) => !drop.has(id)) } : c))
+    return Promise.resolve()
+  }
+
+  /**
+   * What status() reports after a restart, one per call; the last one sticks. Empty: ready in
+   * debug mode, unavailable otherwise.
+   */
+  afterRestart: SteamClientStatus[] = []
+
+  restart(debug: boolean): Promise<void> {
+    this.calls.push(`restart(${debug})`)
+    this.#statuses = this.afterRestart.length > 0 ? [...this.afterRestart] : [debug ? { kind: 'ready' } : { kind: 'unavailable' }]
     return Promise.resolve()
   }
 }

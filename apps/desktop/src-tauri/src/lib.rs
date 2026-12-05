@@ -1,12 +1,14 @@
 //! Thin Rust side (ADR 0001): file storage (ADR 0011), the API key in the OS keychain,
 //! a proxy that adds the key to Steam Web API requests so JS never sees it (ADR 0007),
 //! opening a game in the Steam client by app ID, and the bridge to the running Steam
-//! client's devtools for hiding games and filling collections (ADR 0004).
+//! client's devtools for hiding games and filling collections (ADR 0004), and restarting
+//! Steam with or without debug mode (ADR 0013).
 
 mod keychain;
 mod launch;
 mod steam;
 mod steam_client;
+mod steam_restart;
 mod storage;
 
 use std::time::Duration;
@@ -36,6 +38,7 @@ pub fn run() {
             steam_client::steam_client_set_hidden,
             steam_client::steam_client_add_to_collection,
             steam_client::steam_client_remove_from_collection,
+            steam_restart::steam_client_restart,
         ])
         .run(tauri::generate_context!())
         .expect("error while running the tauri application");

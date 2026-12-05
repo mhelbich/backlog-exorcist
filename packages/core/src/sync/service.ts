@@ -1,4 +1,4 @@
-import type { SteamClientState } from '../domain/steam-client.ts'
+import type { SteamClientState, SteamClientStatus } from '../domain/steam-client.ts'
 import type { LibraryService } from '../library/service.ts'
 import { NoProfileError } from '../library/service.ts'
 import type { KeyValueStorage, SteamClientBridge } from '../ports.ts'
@@ -68,6 +68,24 @@ export function createSteamSyncService({ bridge, library, storage }: SteamSyncDe
 
   return {
     status: () => bridge.status(),
+
+    /**
+     * Restarts Steam in debug mode or normally. In debug mode it then asks for the status until the
+     * client is ready (its stores load a little after the devtools come up) or the attempts run out,
+     * and returns the last status. `wait` is the pause between attempts.
+     */
+    async restartSteam(
+      debug: boolean,
+      { attempts = 30, wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)) } = {},
+    ): Promise<SteamClientStatus> {
+      await bridge.restart(debug)
+      let status = await bridge.status()
+      for (let i = 1; debug && status.kind !== 'ready' && i < attempts; i++) {
+        await wait(1000)
+        status = await bridge.status()
+      }
+      return status
+    },
 
     getRules: () => loadSyncRules(storage),
     /** Validates and stores the rules; throws InvalidSyncRuleError for unusable input. */
