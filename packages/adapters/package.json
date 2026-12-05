@@ -1,0 +1,16 @@
+{
+  "name": "@backlog-exorcist/adapters",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Platform adapters for the core ports (Node now, Tauri later).",
+  "exports": {
+    "./node": "./src/node/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@backlog-exorcist/core": "workspace:*"
+  }
+}
