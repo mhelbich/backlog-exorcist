@@ -4,6 +4,7 @@ import {
   createLibraryService,
   createSteamWebApi,
   isMark,
+  MARKS,
   type LibraryEntry,
 } from '@backlog-exorcist/core'
 
@@ -12,8 +13,8 @@ const USAGE = `Usage: pnpm bx <command>
   connect <profile>        Steam profile URL, custom URL name or SteamID64
   refresh                  Fetch owned games from Steam
   summary                  Counts by playtime and mark
-  list [never|under-1h|played|keep|junk|play-next] [--limit N]
-  mark <keep|junk|play-next|clear> <appId...>
+  list [never|under-1h|played|${MARKS.join('|')}] [--limit N]
+  mark <${MARKS.join('|')}|clear> <appId...>
 
 Data is stored in ./data (gitignored). The API key comes from STEAM_API_KEY in .env.`
 
@@ -23,7 +24,7 @@ const service = createLibraryService({
   storage: createFileStorage(resolve(root, 'data')),
 })
 
-const LIST_FILTERS: readonly string[] = ['never', 'under-1h', 'played', 'keep', 'junk', 'play-next']
+const LIST_FILTERS: readonly string[] = ['never', 'under-1h', 'played', ...MARKS]
 
 const hours =(minutes: number) => (minutes / 60).toFixed(1).padStart(7)
 
@@ -47,7 +48,7 @@ async function main(args: string[]): Promise<void> {
       console.log(`Library of ${view.steamId}, fetched ${view.fetchedAt.toISOString()}`)
       console.log(`  ${s.total} games, ${hours(s.totalPlaytimeMinutes).trim()} h total`)
       console.log(`  never played ${s.byBucket.never}, under 1h ${s.byBucket['under-1h']}, played ${s.byBucket.played}`)
-      console.log(`  marks: keep ${s.byMark.keep}, junk ${s.byMark.junk}, play next ${s.byMark['play-next']}, unmarked ${s.byMark.unmarked}`)
+      console.log(`  marks: ${MARKS.map((m) => `${m} ${s.byMark[m]}`).join(', ')}, unmarked ${s.byMark.unmarked}`)
       return
     }
     case 'list': {
@@ -70,7 +71,7 @@ async function main(args: string[]): Promise<void> {
     }
     case 'mark': {
       const [mark, ...ids] = rest
-      if (mark !== 'clear' && !isMark(mark)) throw new Error('Mark must be keep, junk, play-next or clear.')
+      if (mark !== 'clear' && !isMark(mark)) throw new Error(`Mark must be one of: ${MARKS.join(', ')}, clear.`)
       const appIds = ids.map(Number)
       if (appIds.length === 0 || appIds.some((id) => !Number.isInteger(id))) throw new Error('Give one or more numeric appIds.')
       await service.setMark(appIds, mark === 'clear' ? null : mark)

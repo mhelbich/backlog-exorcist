@@ -37,6 +37,7 @@ const markItems = [
   { label: 'Keep', value: 'keep' },
   { label: 'Junk', value: 'junk' },
   { label: 'Play next', value: 'play-next' },
+  { label: 'Completed', value: 'completed' },
 ] satisfies { label: string; value: MarkFilter }[]
 
 const rows = computed<Row[]>(() =>
@@ -77,10 +78,11 @@ async function markSelected(mark: Mark | null) {
 // ---- columns -------------------------------------------------------------
 const hours = (minutes: number) => (minutes === 0 ? '—' : `${(minutes / 60).toFixed(1)} h`)
 const dateFormat = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
-const markBadge: Record<Mark, { label: string; color: 'success' | 'error' | 'info' }> = {
+const markBadge: Record<Mark, { label: string; color: 'success' | 'error' | 'info' | 'warning' }> = {
   keep: { label: 'Keep', color: 'success' },
   junk: { label: 'Junk', color: 'error' },
   'play-next': { label: 'Play next', color: 'info' },
+  completed: { label: 'Completed', color: 'warning' },
 }
 
 interface SortableColumn {
@@ -202,6 +204,7 @@ const fetchedAgo = computed(() => {
         <UBadge color="success" variant="subtle">keep {{ view.summary.byMark.keep }}</UBadge>
         <UBadge color="error" variant="subtle">junk {{ view.summary.byMark.junk }}</UBadge>
         <UBadge color="info" variant="subtle">play next {{ view.summary.byMark['play-next'] }}</UBadge>
+        <UBadge color="warning" variant="subtle">completed {{ view.summary.byMark.completed }}</UBadge>
         <span class="ml-auto text-muted">fetched {{ fetchedAgo }}</span>
         <UButton size="sm" variant="outline" color="neutral" icon="i-lucide-refresh-cw" :loading="refreshing" @click="refresh">
           Refresh
@@ -219,6 +222,7 @@ const fetchedAgo = computed(() => {
           <UButton size="sm" color="success" variant="soft" icon="i-lucide-heart" @click="markSelected('keep')">Keep</UButton>
           <UButton size="sm" color="error" variant="soft" icon="i-lucide-ghost" @click="markSelected('junk')">Junk</UButton>
           <UButton size="sm" color="info" variant="soft" icon="i-lucide-gamepad-2" @click="markSelected('play-next')">Play next</UButton>
+          <UButton size="sm" color="warning" variant="soft" icon="i-lucide-trophy" @click="markSelected('completed')">Completed</UButton>
           <UButton size="sm" color="neutral" variant="ghost" icon="i-lucide-eraser" @click="markSelected(null)">Clear</UButton>
         </div>
       </div>

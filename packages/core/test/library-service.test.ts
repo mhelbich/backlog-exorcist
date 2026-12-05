@@ -73,7 +73,7 @@ describe('library service', () => {
       total: 4,
       totalPlaytimeMinutes: 254640 + 42,
       byBucket: { never: 2, 'under-1h': 1, played: 1 },
-      byMark: { keep: 0, junk: 0, 'play-next': 0, unmarked: 4 },
+      byMark: { keep: 0, junk: 0, 'play-next': 0, completed: 0, unmarked: 4 },
     })
   })
 
@@ -91,6 +91,7 @@ describe('library service', () => {
 
     await service.setMark([999999, 400], 'junk')
     await service.setMark([1057090], 'play-next')
+    await service.setMark([230410], 'completed')
     await service.setMark([400], 'keep')
     await service.refresh()
 
@@ -99,8 +100,8 @@ describe('library service', () => {
     expect(markOf(999999)).toBe('junk')
     expect(markOf(400)).toBe('keep')
     expect(markOf(1057090)).toBe('play-next')
-    expect(markOf(230410)).toBeNull()
-    expect(view?.summary.byMark).toEqual({ keep: 1, junk: 1, 'play-next': 1, unmarked: 1 })
+    expect(markOf(230410)).toBe('completed')
+    expect(view?.summary.byMark).toEqual({ keep: 1, junk: 1, 'play-next': 1, completed: 1, unmarked: 0 })
 
     await service.setMark([999999], null)
     view = await service.getLibrary()

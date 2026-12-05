@@ -97,7 +97,7 @@ export type LibraryService = ReturnType<typeof createLibraryService>
 
 export function summarize(entries: readonly LibraryEntry[]): LibrarySummary {
   const byBucket: Record<PlaytimeBucket, number> = { never: 0, 'under-1h': 0, played: 0 }
-  const byMark: Record<Mark | 'unmarked', number> = { keep: 0, junk: 0, 'play-next': 0, unmarked: 0 }
+  const byMark: Record<Mark | 'unmarked', number> = { keep: 0, junk: 0, 'play-next': 0, completed: 0, unmarked: 0 }
   let totalPlaytimeMinutes = 0
   for (const { game, mark, bucket } of entries) {
     byBucket[bucket] += 1
