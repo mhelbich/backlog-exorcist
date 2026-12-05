@@ -1,0 +1,28 @@
+{
+  "name": "backlog-exorcist",
+  "private": true,
+  "type": "module",
+  "description": "Sort a big game library for Steam: separate junk from gems, organize it, play what you own.",
+  "packageManager": "pnpm@12.26.0",
+  "engines": {
+    "node": ">=26.14.0"
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "pnpm -r --parallel run typecheck",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "check": "pnpm lint && pnpm typecheck && pnpm test",
+    "bx": "pnpm --filter @backlog-exorcist/cli bx",
+    "check:docker": "docker build -f docker/check.Dockerfile -t backlog-exorcist-check . && docker run --rm backlog-exorcist-check"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^26.6.11",
+    "eslint": "^10.16.0",
+    "globals": "^17.15.0",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^5.1.2"
+  }
+}
