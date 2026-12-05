@@ -164,7 +164,8 @@ const fetchedAgo = computed(() => {
 </script>
 
 <template>
-  <div class="flex flex-col gap-4">
+  <!-- Fills <main>; everything above the table stays put and only the table body scrolls (header is sticky). -->
+  <div class="flex min-h-0 flex-1 flex-col gap-4">
     <UAlert
       v-if="!inDesktopApp"
       color="warning"
@@ -231,7 +232,7 @@ const fetchedAgo = computed(() => {
         :columns="columns"
         :loading="loading"
         sticky
-        class="flex-1"
+        class="min-h-0 flex-1"
       />
     </template>
   </div>

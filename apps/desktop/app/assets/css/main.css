@@ -1,2 +1,16 @@
 @import "tailwindcss";
 @import "@nuxt/ui";
+
+/* Native form controls and scrollbars follow the color mode (WebView2 draws light ones otherwise). */
+:root {
+  color-scheme: light;
+}
+.dark {
+  color-scheme: dark;
+}
+
+/* Thin, theme-colored scrollbars without arrow buttons (standard properties, Chromium/WebView2 121+). */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--ui-border-accented) transparent;
+}

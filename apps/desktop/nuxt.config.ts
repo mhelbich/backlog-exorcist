@@ -8,7 +8,7 @@ export default defineNuxtConfig({
   telemetry: false,
 
   app: {
-    head: { title: 'backlog-exorcist' },
+    head: { title: 'Backlog Exorcist' },
   },
 
   // Everything must work offline inside the webview: no web fonts, icons bundled at build time.
