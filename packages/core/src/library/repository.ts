@@ -1,5 +1,6 @@
 import { isSteamId64, type GameImageUrls, type OwnedGame, type SteamId64 } from '../domain/game.ts'
 import { isMark, type Mark, type MarkMap } from '../domain/mark.ts'
+import type { ClientApp, ClientSnapshot, SteamClientCollection } from '../domain/steam-client.ts'
 import type { KeyValueStorage } from '../ports.ts'
 import { isRecord, safeJson } from '../util/json.ts'
 
@@ -14,6 +15,7 @@ const KEYS = {
   snapshot: 'library.snapshot.v1',
   marks: 'library.marks.v1',
   images: 'library.images.v1',
+  client: 'steam.client.v1',
 } as const
 
 /** Serializes core state into a KeyValueStorage. Corrupt entries read as "absent" rather than crashing the app. */
@@ -92,6 +94,23 @@ export class LibraryRepository {
     await this.#storage.set(KEYS.images, JSON.stringify(Object.fromEntries(images)))
   }
 
+  async getClientSnapshot(): Promise<ClientSnapshot | null> {
+    const parsed = safeJson(await this.#storage.get(KEYS.client))
+    if (!isRecord(parsed)) return null
+    const { readAt, hidden, collections, apps } = parsed
+    if (typeof readAt !== 'string' || !Array.isArray(hidden) || !Array.isArray(collections) || !Array.isArray(apps)) return null
+    return {
+      readAt: new Date(readAt),
+      hidden: hidden.filter(isId),
+      collections: collections.filter(isRecord).map(reviveCollection).filter((c) => c !== null),
+      apps: apps.filter(isRecord).map(reviveClientApp).filter((a) => a !== null),
+    }
+  }
+
+  async saveClientSnapshot(snapshot: ClientSnapshot): Promise<void> {
+    await this.#storage.set(KEYS.client, JSON.stringify({ ...snapshot, readAt: snapshot.readAt.toISOString() }))
+  }
+
   async clear(): Promise<void> {
     await Promise.all(Object.values(KEYS).map((key) => this.#storage.delete(key)))
   }
@@ -106,5 +125,37 @@ function reviveGame(raw: Record<string, unknown>): OwnedGame {
     playtimeTwoWeeksMinutes: typeof playtimeTwoWeeksMinutes === 'number' ? playtimeTwoWeeksMinutes : 0,
     lastPlayedAt: typeof lastPlayedAt === 'string' ? new Date(lastPlayedAt) : null,
     iconHash: typeof iconHash === 'string' ? iconHash : null,
+  }
+}
+
+function isId(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0
+}
+
+function numberOrNull(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null
+}
+
+function reviveCollection(raw: Record<string, unknown>): SteamClientCollection | null {
+  const { id, name, dynamic, editable, appIds } = raw
+  if (typeof id !== 'string' || typeof name !== 'string' || !Array.isArray(appIds)) return null
+  return { id, name, dynamic: dynamic === true, editable: editable === true, appIds: appIds.filter(isId) }
+}
+
+function reviveClientApp(raw: Record<string, unknown>): ClientApp | null {
+  const { appId, name, appType, parentAppId, inLibrary, playtimeMinutes } = raw
+  if (!isId(appId) || typeof name !== 'string' || typeof appType !== 'number') return null
+  return {
+    appId,
+    name,
+    appType,
+    parentAppId: isId(parentAppId) ? parentAppId : null,
+    inLibrary: inLibrary === true,
+    playtimeMinutes: numberOrNull(playtimeMinutes) ?? 0,
+    lastPlayedAt: numberOrNull(raw['lastPlayedAt']),
+    purchasedAt: numberOrNull(raw['purchasedAt']),
+    reviewPercent: numberOrNull(raw['reviewPercent']),
+    sizeOnDisk: numberOrNull(raw['sizeOnDisk']),
+    ownerAccountId: numberOrNull(raw['ownerAccountId']),
   }
 }

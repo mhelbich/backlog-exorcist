@@ -1,4 +1,4 @@
-import type { SteamClientCollection, SteamClientState, SteamClientStatus } from '../domain/steam-client.ts'
+import type { ClientApp, SteamClientCollection, SteamClientState, SteamClientStatus } from '../domain/steam-client.ts'
 import type { Clock, HttpClient, HttpResponse, KeyValueStorage, SteamClientBridge } from '../ports.ts'
 
 /** In-memory storage for tests and previews. */
@@ -61,6 +61,9 @@ export class FakeSteamClientBridge implements SteamClientBridge {
   readonly hidden = new Set<number>()
   collections: SteamClientCollection[] = []
   readonly ignore = new Set<number>()
+  apps: ClientApp[] = []
+  /** Apps the client knows by ID but doesn't list; returned only when asked for. */
+  unlisted: ClientApp[] = []
   readonly calls: string[] = []
   #nextId = 1
 
@@ -68,9 +71,14 @@ export class FakeSteamClientBridge implements SteamClientBridge {
     return Promise.resolve(this.statusValue)
   }
 
-  readState(): Promise<SteamClientState> {
+  readState(extraAppIds: readonly number[] = []): Promise<SteamClientState> {
     this.calls.push('readState')
-    return Promise.resolve({ hidden: [...this.hidden], collections: this.collections.map((c) => ({ ...c })) })
+    const extra = this.unlisted.filter((a) => extraAppIds.includes(a.appId))
+    return Promise.resolve({
+      hidden: [...this.hidden],
+      collections: this.collections.map((c) => ({ ...c })),
+      apps: [...this.apps, ...extra],
+    })
   }
 
   setHidden(appIds: readonly number[], hidden: boolean): Promise<void> {

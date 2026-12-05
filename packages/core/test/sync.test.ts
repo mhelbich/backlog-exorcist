@@ -45,7 +45,7 @@ describe('steam sync', () => {
     storage = new MemoryStorage()
   })
 
-  async function plan(state: SteamClientState, rules?: SyncRules) {
+  async function plan(state: Pick<SteamClientState, 'hidden' | 'collections'>, rules?: SyncRules) {
     const view = await library.getLibrary()
     return planSync(view?.entries ?? [], state, rules)
   }

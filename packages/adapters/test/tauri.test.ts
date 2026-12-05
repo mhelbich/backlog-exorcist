@@ -92,14 +92,15 @@ describe('tauri adapters', () => {
   it('maps the Steam client bridge to steam_client_* commands with plain data', async () => {
     const { invoke, calls } = fakeInvoke({
       steam_client_status: () => ({ kind: 'ready' }),
-      steam_client_state: () => ({ hidden: [400], collections: [] }),
+      steam_client_state: () => ({ hidden: [400], collections: [], apps: [] }),
       steam_client_set_hidden: () => null,
       steam_client_add_to_collection: () => null,
     })
     const bridge = createTauriSteamClientBridge(invoke)
 
     await expect(bridge.status()).resolves.toEqual({ kind: 'ready' })
-    await expect(bridge.readState()).resolves.toEqual({ hidden: [400], collections: [] })
+    await expect(bridge.readState([4731550])).resolves.toEqual({ hidden: [400], collections: [], apps: [] })
+    expect(calls[1]).toEqual({ command: 'steam_client_state', args: { extraAppIds: [4731550] } })
     await expect(bridge.setHidden([400, 220], true)).resolves.toBeUndefined()
     await expect(bridge.addToCollection('Play next', [400])).resolves.toBeUndefined()
     expect(calls.slice(2)).toEqual([

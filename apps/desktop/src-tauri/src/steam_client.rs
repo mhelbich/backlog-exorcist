@@ -39,10 +39,28 @@ pub struct Collection {
     app_ids: Vec<u32>,
 }
 
+/// An app overview, reduced to what core uses. Times are Unix seconds.
+#[derive(Serialize, Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct ClientApp {
+    app_id: u32,
+    name: String,
+    app_type: u32,
+    parent_app_id: Option<u32>,
+    in_library: bool,
+    playtime_minutes: u64,
+    last_played_at: Option<u64>,
+    purchased_at: Option<u64>,
+    review_percent: Option<u32>,
+    size_on_disk: Option<u64>,
+    owner_account_id: Option<u32>,
+}
+
 #[derive(Serialize, Deserialize, Debug)]
 pub struct ClientState {
     hidden: Vec<u32>,
     collections: Vec<Collection>,
+    apps: Vec<ClientApp>,
 }
 
 #[derive(Deserialize)]
@@ -69,19 +87,40 @@ const CHECK_JS: &str = r#"(() => {
     if (!cs || typeof cs[m] !== 'function') missing.push('collectionStore.' + m);
   if (!cs || !Array.isArray(cs.userCollections)) missing.push('collectionStore.userCollections');
   if (!as || typeof as.GetAppOverviewByAppID !== 'function') missing.push('appStore.GetAppOverviewByAppID');
+  if (!as || !Array.isArray(as.allApps)) missing.push('appStore.allApps');
   return missing;
 })()"#;
 
-const READ_JS: &str = r#"(() => {
+/// Hidden set, collections and every listed app, plus overviews for `extra` IDs the library doesn't
+/// list (ended playtests). Numbers Steam leaves at 0 or unset come back as null.
+pub fn read_state_js(extra: &[u32]) -> String {
+    format!(
+        r#"(() => {{
   const ids = (c) => (c && c.allApps ? c.allApps : []).map((a) => a.appid).filter(Number.isInteger);
-  return {
+  const num = (v) => {{ const n = Number(v); return Number.isFinite(n) && n > 0 ? Math.floor(n) : null; }};
+  const app = (a, inLibrary) => ({{
+    appId: a.appid, name: String(a.display_name ?? ''), appType: num(a.app_type) ?? 0,
+    parentAppId: num(a.optional_parent_app_id), inLibrary,
+    playtimeMinutes: num(a.minutes_playtime_forever) ?? 0, lastPlayedAt: num(a.rt_last_time_played),
+    purchasedAt: num(a.rt_purchased_time), reviewPercent: num(a.review_percentage_with_bombs),
+    sizeOnDisk: num(a.size_on_disk), ownerAccountId: num(a.owner_account_id),
+  }});
+  const listed = appStore.allApps;
+  const seen = new Set(listed.map((a) => a.appid));
+  const unlisted = {extra}.filter((id) => !seen.has(id)).map((id) => appStore.GetAppOverviewByAppID(id)).filter(Boolean);
+  return {{
     hidden: ids(collectionStore.GetCollection('hidden')),
-    collections: collectionStore.userCollections.map((c) => ({
+    collections: collectionStore.userCollections.map((c) => ({{
       id: String(c.id), name: String(c.displayName), dynamic: !!c.bIsDynamic,
       editable: !!c.bAllowsDragAndDrop, appIds: ids(c),
-    })),
-  };
-})()"#;
+    }})),
+    apps: [...listed.map((a) => app(a, true)), ...unlisted.map((a) => app(a, false))]
+      .filter((a) => Number.isInteger(a.appId) && a.appId > 0),
+  }};
+}})()"#,
+        extra = json!(extra)
+    )
+}
 
 pub fn set_hidden_js(app_ids: &[u32], hidden: bool) -> String {
     format!(
@@ -222,8 +261,12 @@ pub async fn steam_client_status() -> Result<Status, String> {
 }
 
 #[tauri::command]
-pub async fn steam_client_state() -> Result<ClientState, String> {
-    serde_json::from_value(evaluate(READ_JS).await?)
+pub async fn steam_client_state(extra_app_ids: Option<Vec<u32>>) -> Result<ClientState, String> {
+    let extra = extra_app_ids.unwrap_or_default();
+    if !extra.is_empty() {
+        validate_app_ids(&extra)?;
+    }
+    serde_json::from_value(evaluate(&read_state_js(&extra)).await?)
         .map_err(|_| "The Steam client sent library data in an unexpected shape.".to_string())
 }
 
@@ -270,6 +313,25 @@ mod tests {
     }
 
     #[test]
+    fn embeds_extra_app_ids_as_a_json_array() {
+        assert!(read_state_js(&[4731550, 400]).contains("const unlisted = [4731550,400].filter"));
+        assert!(read_state_js(&[]).contains("const unlisted = [].filter"));
+    }
+
+    #[test]
+    fn parses_client_apps_with_missing_numbers() {
+        let state: ClientState = serde_json::from_value(json!({
+            "hidden": [400],
+            "collections": [],
+            "apps": [{ "appId": 2708401921u32, "name": "Soulframe", "appType": 1073741824, "parentAppId": null,
+                       "inLibrary": true, "playtimeMinutes": 0, "lastPlayedAt": null, "purchasedAt": 1600000000,
+                       "reviewPercent": null, "sizeOnDisk": null, "ownerAccountId": null }],
+        }))
+        .unwrap();
+        assert_eq!(state.apps[0].app_id, 2_708_401_921);
+    }
+
+    #[test]
     fn validates_input() {
         assert!(validate_app_ids(&[]).is_err());
         assert!(validate_app_ids(&[0]).is_err());
@@ -304,8 +366,16 @@ mod tests {
     fn live_read_only() {
         tauri::async_runtime::block_on(async {
             assert_eq!(steam_client_status().await, Ok(Status::Ready));
-            let state = steam_client_state().await.expect("state");
-            println!("hidden: {}, collections: {}", state.hidden.len(), state.collections.len());
+            // 4731550: an ended playtest on the developer account; unknown IDs are simply skipped.
+            let state = steam_client_state(Some(vec![4_731_550])).await.expect("state");
+            let unlisted: Vec<_> = state.apps.iter().filter(|a| !a.in_library).map(|a| (&a.name, a.app_type)).collect();
+            println!("unlisted: {unlisted:?}");
+            println!(
+                "hidden: {}, collections: {}, apps: {}",
+                state.hidden.len(),
+                state.collections.len(),
+                state.apps.len()
+            );
             assert!(state.collections.iter().any(|c| c.id == "favorite"));
         });
     }

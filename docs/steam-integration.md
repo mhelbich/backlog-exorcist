@@ -33,7 +33,10 @@ Unofficial, used for writes ([ADR 0004](adr/0004-write-via-steam-client-devtools
 **Writing**
 - Hide or unhide: `await collectionStore.SetAppsAsHidden([appId, ...], true | false)`. It applies immediately and is written to cloud storage (key `hidden`), like a click in the client.
 - New collection: `collectionStore.NewUnsavedCollection(name, undefined, [])`, then `await collection.Save()`. The third argument does not add apps.
-- Fill a collection: `collection.AsDragDropCollection().AddApps([overview, ...])`, then `await collection.Save()`. `AddApps` needs overview objects from `appStore.GetAppOverviewByAppID`; **bare app IDs are silently ignored**. `RemoveApps` exists on the same object but is **not verified** yet.
+- Fill a collection: `collection.AsDragDropCollection().AddApps([overview, ...])`, then `await collection.Save()`. `AddApps` needs overview objects from `appStore.GetAppOverviewByAppID`; **bare app IDs are silently ignored**.
+- Remove from a collection: `collection.AsDragDropCollection().RemoveApps([overview, ...])`, then `await collection.Save()`. Same trap: **bare app IDs are silently ignored** (verified 2026-12-05).
+- Rename: `collection.AsEditableCollection().displayName = newName`, then `await collection.Save()`. The ID stays the same (verified 2026-12-05).
+- Cloud storage keeps each user collection under its ID as `{"id","name","added":[...],"removed":[...]}`; `Delete()` removes the entry.
 - Delete a collection: `await collection.Delete()`.
 - Find collections by name: `collectionStore.GetUserCollectionsByName(name)` returns an array, since names aren't unique.
 - **"Mark as private" can't be set** from the client's JS: there's no setter in `collectionStore`, `appStore` or `SteamClient.*`. Out of scope.
@@ -41,8 +44,10 @@ Unofficial, used for writes ([ADR 0004](adr/0004-write-via-steam-client-devtools
 
 <a id="app-overviews"></a>
 **App overviews** (checked 2026-12-05, read only)
-- `appStore.allApps` lists every app in the Steam library: 677 for this account, against 408 from `GetOwnedGames`. `appStore.GetAppOverviewByAppID(id)` also answers for apps that aren't listed.
-- Useful fields: `appid`, `display_name`, `app_type`, `optional_parent_app_id` (the full game, for playtests and servers), `visible_in_game_list`, `rt_purchased_time`, `rt_last_time_played`, `minutes_playtime_forever`, `review_percentage_with_bombs` / `review_score_with_bombs` (and `_without_bombs`), `metacritic_score`, `size_on_disk`, `sort_as`.
+- `appStore.allApps` (a getter returning an array) lists every app in the Steam library: 677 for this account, against 408 from `GetOwnedGames`. It includes hidden apps and every app that is in a collection; `visible_in_game_list` is `true` for all of them.
+- `appStore.GetAppOverviewByAppID(id)` also answers for owned apps that aren't listed (ended playtests) and returns `null` for apps the account doesn't own.
+- Non-Steam shortcuts show up with large IDs (here 2708401921, above 2^31 but within u32).
+- Useful fields: `appid`, `display_name`, `app_type`, `optional_parent_app_id` (the full game, for playtests and servers), `visible_in_game_list`, `rt_purchased_time`, `rt_last_time_played`, `minutes_playtime_forever`, `review_percentage_with_bombs` / `review_score_with_bombs` (and `_without_bombs`), `metacritic_score`, `size_on_disk` (unset for apps that aren't installed), `sort_as`. `rt_purchased_time` was set for 676 of 677 apps, a review percentage for 478.
 - `app_type` is a bit value. Seen on this account: `1` game (506), `4` tool, which covers dedicated servers, SDKs and benchmarks (160; the Web API lists none of them), `8192` soundtrack (8), `65536` beta, which is what playtests are, `2` application, `1073741824` non-Steam shortcut. `8` (demo) is expected but wasn't present.
 - **Test servers are plain games** (`app_type 1`, no parent), e.g. "Battlerite Public Test", "Rainbow Six Siege - Test Server". Only the name gives them away.
 - **Ended playtests**: `GetOwnedGames` still lists them (here 5 playtests), but only one is in `appStore.allApps`. The others (e.g. "Deadzone Rogue 2 Playtest") have an overview by ID with `app_type 65536` and a parent, but `visible_in_game_list` is unset: Steam shows them nowhere, not even in search. `steam://nav/games/details/<id>` still opens their page.

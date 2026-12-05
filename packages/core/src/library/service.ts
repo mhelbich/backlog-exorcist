@@ -1,4 +1,5 @@
 import {
+  accountIdOf,
   legacyImageUrls,
   playtimeBucket,
   type GameImageUrls,
@@ -7,8 +8,9 @@ import {
   type SteamId64,
 } from '../domain/game.ts'
 import type { Mark } from '../domain/mark.ts'
+import { appKind, isShownCollection, type AppKind, type ClientApp, type ClientSnapshot } from '../domain/steam-client.ts'
 import { parseProfileInput } from '../domain/profile-input.ts'
-import { systemClock, type Clock, type KeyValueStorage, type SteamWebApi } from '../ports.ts'
+import { systemClock, type Clock, type KeyValueStorage, type SteamClientBridge, type SteamWebApi } from '../ports.ts'
 import { LibraryRepository, type LibrarySnapshot } from './repository.ts'
 
 export class ProfileNotFoundError extends Error {
@@ -28,6 +30,26 @@ export interface LibraryEntry {
   readonly bucket: PlaytimeBucket
   /** From the store when known, otherwise the legacy URL pattern (which 404s for many newer games). */
   readonly images: GameImageUrls
+  /** What the Steam client said about the app at the last "read from Steam"; null if it wasn't read or didn't know it. */
+  readonly steam: SteamInfo | null
+  /** Whether the game belongs in triage: a real game that Steam lists, Family Sharing included. Tools, playtests and the like don't. */
+  readonly triage: boolean
+}
+
+export interface SteamInfo {
+  readonly kind: AppKind
+  /** False for apps Steam knows but shows nowhere, such as ended playtests. */
+  readonly inLibrary: boolean
+  readonly hidden: boolean
+  /** Names of the user's collections (and Favorites) that contain the app. */
+  readonly collections: readonly string[]
+  readonly parentAppId: number | null
+  readonly purchasedAt: Date | null
+  readonly reviewPercent: number | null
+  /** Not listed by the Web API: known only from the Steam client (tools, servers, free licenses, shared games). */
+  readonly clientOnly: boolean
+  /** Owner's account ID when the game is borrowed through Family Sharing; null for the user's own (Steam leaves the owner unset for those). */
+  readonly sharedBy: number | null
 }
 
 export interface RefreshResult {
@@ -46,17 +68,35 @@ export interface LibrarySummary {
 export interface LibraryView {
   readonly steamId: SteamId64
   readonly fetchedAt: Date
+  /** When the Steam client was last read; null if never. */
+  readonly steamReadAt: Date | null
   readonly entries: readonly LibraryEntry[]
+  /** Counts over the triage entries only. */
   readonly summary: LibrarySummary
+}
+
+export interface ReadFromSteamResult {
+  readonly apps: number
+  readonly hidden: number
+  readonly collections: number
+}
+
+export class NoSteamClientError extends Error {
+  override readonly name = 'NoSteamClientError'
+  constructor() {
+    super('This app has no connection to the Steam client.')
+  }
 }
 
 export interface LibraryServiceDeps {
   readonly api: SteamWebApi
   readonly storage: KeyValueStorage
   readonly clock?: Clock
+  /** The running Steam client (desktop only); needed for readFromSteam. */
+  readonly bridge?: SteamClientBridge
 }
 
-export function createLibraryService({ api, storage, clock = systemClock }: LibraryServiceDeps) {
+export function createLibraryService({ api, storage, clock = systemClock, bridge }: LibraryServiceDeps) {
   const repo = new LibraryRepository(storage)
 
   return {
@@ -95,17 +135,48 @@ export function createLibraryService({ api, storage, clock = systemClock }: Libr
       return { snapshot, imagesResolved }
     },
 
-    /** The stored library joined with local marks; null until the first refresh. */
+    /**
+     * Read apps, hidden status and collections from the running Steam client and store them.
+     * Read only. Also asks for the Web API's games the library doesn't list (ended playtests).
+     */
+    async readFromSteam(): Promise<ReadFromSteamResult> {
+      if (!bridge) throw new NoSteamClientError()
+      const owned = (await repo.getSnapshot())?.games.map((g) => g.appId) ?? []
+      const state = await bridge.readState(owned)
+      await repo.saveClientSnapshot({ ...state, readAt: clock.now() })
+      return { apps: state.apps.length, hidden: state.hidden.length, collections: state.collections.length }
+    },
+
+    /** The stored library joined with local marks and the last Steam client read; null until the first refresh. */
     async getLibrary(): Promise<LibraryView | null> {
-      const [snapshot, marks, images] = await Promise.all([repo.getSnapshot(), repo.getMarks(), repo.getImages()])
+      const [snapshot, marks, images, client] = await Promise.all([
+        repo.getSnapshot(),
+        repo.getMarks(),
+        repo.getImages(),
+        repo.getClientSnapshot(),
+      ])
       if (snapshot === null) return null
-      const entries = snapshot.games.map((game) => ({
-        game,
-        mark: marks.get(game.appId) ?? null,
-        bucket: playtimeBucket(game),
-        images: images.get(game.appId) ?? legacyImageUrls(game.appId),
-      }))
-      return { steamId: snapshot.steamId, fetchedAt: snapshot.fetchedAt, entries, summary: summarize(entries) }
+      const steam = steamInfoLookup(client, accountIdOf(snapshot.steamId))
+      const webApiIds = new Set(snapshot.games.map((g) => g.appId))
+      const clientOnly = (client?.apps ?? []).filter((a) => a.inLibrary && !webApiIds.has(a.appId)).map(clientGame)
+      const entries = [...snapshot.games, ...clientOnly].map((game): LibraryEntry => {
+        const info = steam(game.appId, !webApiIds.has(game.appId))
+        return {
+          game,
+          mark: marks.get(game.appId) ?? null,
+          bucket: playtimeBucket(game),
+          images: images.get(game.appId) ?? legacyImageUrls(game.appId),
+          steam: info,
+          triage: info === null || (info.inLibrary && info.kind === 'game'),
+        }
+      })
+      return {
+        steamId: snapshot.steamId,
+        fetchedAt: snapshot.fetchedAt,
+        steamReadAt: client?.readAt ?? null,
+        entries,
+        summary: summarize(entries.filter((e) => e.triage)),
+      }
     },
 
     /** Set (or with null, clear) the same mark on several games at once. */
@@ -124,6 +195,47 @@ export function createLibraryService({ api, storage, clock = systemClock }: Libr
 }
 
 export type LibraryService = ReturnType<typeof createLibraryService>
+
+/** Builds a lookup from app ID to what the client snapshot says about it. */
+function steamInfoLookup(
+  client: ClientSnapshot | null,
+  ownAccountId: number,
+): (appId: number, clientOnly: boolean) => SteamInfo | null {
+  if (client === null) return () => null
+  const apps = new Map(client.apps.map((a) => [a.appId, a]))
+  const hidden = new Set(client.hidden)
+  const collectionsOf = new Map<number, string[]>()
+  for (const c of client.collections.filter(isShownCollection)) {
+    for (const id of c.appIds) collectionsOf.set(id, [...(collectionsOf.get(id) ?? []), c.name])
+  }
+  return (appId, clientOnly) => {
+    const app = apps.get(appId)
+    if (!app) return null
+    return {
+      kind: appKind(app),
+      inLibrary: app.inLibrary,
+      hidden: hidden.has(appId),
+      collections: collectionsOf.get(appId) ?? [],
+      parentAppId: app.parentAppId,
+      purchasedAt: app.purchasedAt === null ? null : new Date(app.purchasedAt * 1000),
+      reviewPercent: app.reviewPercent,
+      clientOnly,
+      sharedBy: app.ownerAccountId !== null && app.ownerAccountId !== ownAccountId ? app.ownerAccountId : null,
+    }
+  }
+}
+
+/** An app only the client knows, shaped like a Web API game. */
+function clientGame(app: ClientApp): OwnedGame {
+  return {
+    appId: app.appId,
+    name: app.name,
+    playtimeMinutes: app.playtimeMinutes,
+    playtimeTwoWeeksMinutes: 0,
+    lastPlayedAt: app.lastPlayedAt === null ? null : new Date(app.lastPlayedAt * 1000),
+    iconHash: null,
+  }
+}
 
 export function summarize(entries: readonly LibraryEntry[]): LibrarySummary {
   const byBucket: Record<PlaytimeBucket, number> = { never: 0, 'under-1h': 0, played: 0 }

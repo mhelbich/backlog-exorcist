@@ -40,13 +40,13 @@ The Web API stays the baseline for the library ([0003](0003-read-library-via-ste
 - The library table grows: app kind, hidden in Steam, collections, "not in the Steam library". It also shows apps the Web API doesn't list (tools), from the snapshot.
 - A pending-changes indicator is visible everywhere, with a review-and-apply page. The current "Sync to Steam" page turns into that page plus the automations.
 - Apply is diff-based against fresh state, so a stale queue is harmless: changes Steam already has are skipped, and the preview shows what's left.
-- New client calls are needed and must be verified before they're built on: `RemoveApps`, renaming a collection, and reading all app overviews (`appStore.allApps`) plus overviews for Web API apps the library doesn't list.
+- The client calls this needs were verified on 2026-12-05: `RemoveApps` (needs overview objects, like `AddApps`), renaming through `displayName` (keeps the ID), `appStore.allApps` (complete, includes hidden apps), and `GetAppOverviewByAppID` for owned apps the library doesn't list. Details in [steam-integration.md](../steam-integration.md#steam-client-devtools).
 - The snapshot holds about 700 overviews. Together with enrichment, this is the moment to reassess JSON storage ([0011](0011-desktop-storage.md)).
 - Purchase times and review scores from the client feed junk scoring without extra requests (for example, many games bought at the same second point to a bundle).
 
 ## Action items
-- [ ] Spike: `RemoveApps`, renaming a collection, `appStore.allApps`, what overviews say about apps missing from the library ([roadmap](../roadmap.md#slice-2-organize-the-library-through-the-steam-client))
-- [ ] Client snapshot, stored and shown in the library table (read only)
+- [x] Spike: `RemoveApps`, renaming a collection, `appStore.allApps`, what overviews say about apps missing from the library ([roadmap](../roadmap.md#slice-2-organize-the-library-through-the-steam-client))
+- [x] Client snapshot, stored and shown in the library table (read only)
 - [ ] Pending changes, bulk actions in the table, review-and-apply page
 - [ ] Collections management (create, rename, delete)
 - [ ] Automations with conditions on marks and app kinds, presets

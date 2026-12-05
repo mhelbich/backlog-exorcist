@@ -30,7 +30,7 @@ export interface SyncPlan {
  */
 export function planSync(
   entries: readonly LibraryEntry[],
-  state: SteamClientState,
+  state: Pick<SteamClientState, 'hidden' | 'collections'>,
   rules: SyncRules = DEFAULT_SYNC_RULES,
 ): SyncPlan {
   const hidden = new Set(state.hidden)
@@ -79,7 +79,7 @@ export interface SyncFailure {
 }
 
 /** Compares the plan with the state read back after applying it. */
-export function verifySync(plan: SyncPlan, after: SteamClientState): SyncFailure[] {
+export function verifySync(plan: SyncPlan, after: Pick<SteamClientState, 'hidden' | 'collections'>): SyncFailure[] {
   const hidden = new Set(after.hidden)
   const failures: SyncFailure[] = [
     ...plan.hide.filter((g) => !hidden.has(g.appId)).map((game) => ({ game, change: 'hide' as const })),

@@ -6,6 +6,7 @@ const view = ref<LibraryView | null>(null)
 const steamId = ref<SteamId64 | null>(null)
 const loading = ref(false)
 const refreshing = ref(false)
+const readingSteam = ref(false)
 const error = ref<string | null>(null)
 
 async function run(flag: Ref<boolean>, task: () => Promise<void>): Promise<boolean> {
@@ -37,6 +38,7 @@ export function useLibrary() {
     steamId: readonly(steamId),
     loading: readonly(loading),
     refreshing: readonly(refreshing),
+    readingSteam: readonly(readingSteam),
     error,
     load,
 
@@ -44,6 +46,13 @@ export function useLibrary() {
     refresh: () =>
       run(refreshing, async () => {
         await library.refresh()
+        view.value = await library.getLibrary()
+      }),
+
+    /** Read apps, hidden status and collections from the Steam client (needs debug mode). Read only. */
+    readFromSteam: () =>
+      run(readingSteam, async () => {
+        await library.readFromSteam()
         view.value = await library.getLibrary()
       }),
 

@@ -8,7 +8,7 @@ import { defaultInvoke, type Invoke } from './invoke.ts'
 export function createTauriSteamClientBridge(invoke: Invoke = defaultInvoke): SteamClientBridge {
   return {
     status: () => invoke<SteamClientStatus>('steam_client_status'),
-    readState: () => invoke<SteamClientState>('steam_client_state'),
+    readState: (extraAppIds = []) => invoke<SteamClientState>('steam_client_state', { extraAppIds: [...extraAppIds] }),
     setHidden: (appIds, hidden) =>
       invoke<null>('steam_client_set_hidden', { appIds: [...appIds], hidden }).then(() => undefined),
     addToCollection: (name, appIds) =>

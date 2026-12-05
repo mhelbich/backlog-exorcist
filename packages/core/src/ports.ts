@@ -42,7 +42,11 @@ export interface SteamWebApi {
  */
 export interface SteamClientBridge {
   status(): Promise<SteamClientStatus>
-  readState(): Promise<SteamClientState>
+  /**
+   * Hidden set, collections and every app in the library. `extraAppIds` asks for apps the library
+   * may not list (ended playtests); unknown IDs are skipped.
+   */
+  readState(extraAppIds?: readonly number[]): Promise<SteamClientState>
   setHidden(appIds: readonly number[], hidden: boolean): Promise<void>
   /** Adds apps to the static user collection with this name, creating it if there's none. */
   addToCollection(name: string, appIds: readonly number[]): Promise<void>

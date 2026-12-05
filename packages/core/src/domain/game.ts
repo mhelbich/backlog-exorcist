@@ -7,6 +7,11 @@ export function isSteamId64(value: string): value is SteamId64 {
   return STEAM_ID64.test(value)
 }
 
+/** The 32-bit account ID inside a SteamID64; the Steam client uses it as an app's owner. */
+export function accountIdOf(steamId: SteamId64): number {
+  return Number(BigInt(steamId) - BigInt('76561197960265728'))
+}
+
 export function asSteamId64(value: string): SteamId64 {
   if (!isSteamId64(value)) throw new Error(`Not a SteamID64: ${value}`)
   return value
