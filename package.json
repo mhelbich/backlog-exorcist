@@ -16,6 +16,7 @@
     "bx": "pnpm --filter @backlog-exorcist/cli bx",
     "desktop": "pnpm --filter @backlog-exorcist/desktop tauri dev",
     "desktop:build": "pnpm --filter @backlog-exorcist/desktop tauri build",
+    "desktop:build:linux": "docker build -f docker/linux-build.Dockerfile --target export --output type=local,dest=dist/linux .",
     "test:rust": "cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml",
     "check:docker": "docker build -f docker/check.Dockerfile -t backlog-exorcist-check . && docker run --rm backlog-exorcist-check"
   },
