@@ -1,6 +1,7 @@
 import { isSteamId64, type GameImageUrls, type OwnedGame, type SteamId64 } from '../domain/game.ts'
 import { isMark, type Mark, type MarkMap } from '../domain/mark.ts'
 import type { KeyValueStorage } from '../ports.ts'
+import { isRecord, safeJson } from '../util/json.ts'
 
 export interface LibrarySnapshot {
   readonly steamId: SteamId64
@@ -106,17 +107,4 @@ function reviveGame(raw: Record<string, unknown>): OwnedGame {
     lastPlayedAt: typeof lastPlayedAt === 'string' ? new Date(lastPlayedAt) : null,
     iconHash: typeof iconHash === 'string' ? iconHash : null,
   }
-}
-
-function safeJson(raw: string | null): unknown {
-  if (raw === null) return null
-  try {
-    return JSON.parse(raw) as unknown
-  } catch {
-    return null
-  }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
 }

@@ -1,4 +1,5 @@
 import type { GameImageUrls, OwnedGame, SteamId64 } from './domain/game.ts'
+import type { SteamClientState, SteamClientStatus } from './domain/steam-client.ts'
 
 /**
  * Ports: the only way core reaches the outside world.
@@ -33,6 +34,18 @@ export interface SteamWebApi {
   getOwnedGames(steamId: SteamId64): Promise<OwnedGame[]>
   /** Current image URLs from the store, batched. Apps the store doesn't know are absent from the map. */
   getStoreImages(appIds: readonly number[]): Promise<Map<number, GameImageUrls>>
+}
+
+/**
+ * The running Steam client, reached through its devtools (ADR 0004). Writes are additive and
+ * reversible: hide/unhide and adding apps to collections. Nothing here removes games from the account.
+ */
+export interface SteamClientBridge {
+  status(): Promise<SteamClientStatus>
+  readState(): Promise<SteamClientState>
+  setHidden(appIds: readonly number[], hidden: boolean): Promise<void>
+  /** Adds apps to the static user collection with this name, creating it if there's none. */
+  addToCollection(name: string, appIds: readonly number[]): Promise<void>
 }
 
 export const systemClock: Clock = { now: () => new Date() }

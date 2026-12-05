@@ -14,16 +14,41 @@ What's known about getting data into and out of Steam. Decisions based on these 
 - The key goes in the query string, so URLs must never be logged ([ADR 0006](adr/0006-api-key-never-logged.md)).
 - There's no API for hiding games, collections, private status or removing games from the account.
 
-## Steam client (unofficial, for writes)
+## Steam client devtools
 
-**Nothing in this section has been verified yet.** It comes from memory and from community tools; the spike in [ADR 0004](adr/0004-write-via-steam-client-devtools.md#action-items) checks it.
+Unofficial, used for writes ([ADR 0004](adr/0004-write-via-steam-client-devtools.md)). Verified on 2026-12-05 against the current Windows client. Steam updates can change any of it. The ban risk is considered low, since it changes only the user's own library view.
 
-- The client UI is a web page running in an embedded browser (CEF). Starting Steam with `-cef-enable-debugging` exposes its devtools on `localhost:8080`.
-- In the client's main JS context, `collectionStore.SetAppsAsHidden(appids, true)` hides games, and collections are created and filled through `collectionStore` as well. Decky and Millennium use this approach.
-- Recent Chromium versions reject devtools WebSocket connections whose Origin header isn't allowed, so the connection probably has to come from the Rust side, not from the webview.
-- While debug mode is on, any local process can script the logged-in client. Enable it only to apply changes.
-- This can break with Steam updates. The ban risk is considered low, since it changes only the user's own library view. "Mark as private" is not verified; check it in devtools before relying on it.
-- The same connection can read the library, hidden status and collections without an API key.
+**Connecting**
+- Close Steam fully (`steam.exe -shutdown`), then start it with `-cef-enable-debugging`. The devtools then listen on `127.0.0.1:8080`.
+- `GET http://127.0.0.1:8080/json` lists the targets. The client's main JS context is the one titled `SharedJSContext` (URL `https://steamloopback.host/index.html?...`). The other targets are menus and the visible windows.
+- Connect to its `webSocketDebuggerUrl` and send `Runtime.evaluate` with `awaitPromise: true, returnByValue: true`.
+- Steam starts its browser process with `--remote-allow-origins=*`, so WebSocket connections with any Origin header (or none) are accepted. `/json` sends no CORS headers, so a web page can't read the target list.
+
+**Reading** (no API key needed)
+- `collectionStore.userCollections`: every collection in the sidebar, including system ones (`favorite`, `uncategorized`, `type-music`, ...). User collections have IDs like `uc-<random>`. Useful fields: `id`, `displayName`, `bIsDynamic`, `bIsEditable`, `allApps` (app overview objects).
+- `collectionStore.GetCollection('hidden')` holds the hidden games; `collectionStore.BIsHidden(appId)` checks one game.
+- `appStore.GetAppOverviewByAppID(appId)`: app details as the client sees them (`display_name`, ...).
+- `appStore.BIsAppPrivate(appId)`: private status (read only).
+
+**Writing**
+- Hide or unhide: `await collectionStore.SetAppsAsHidden([appId, ...], true | false)`. It applies immediately and is written to cloud storage (key `hidden`), like a click in the client.
+- New collection: `collectionStore.NewUnsavedCollection(name, undefined, [])`, then `await collection.Save()`. The third argument does not add apps.
+- Fill a collection: `collection.AsDragDropCollection().AddApps([overview, ...])`, then `await collection.Save()`. `AddApps` needs overview objects from `appStore.GetAppOverviewByAppID`; **bare app IDs are silently ignored**. `RemoveApps` exists on the same object but is **not verified** yet.
+- Delete a collection: `await collection.Delete()`.
+- Find collections by name: `collectionStore.GetUserCollectionsByName(name)` returns an array, since names aren't unique.
+- **"Mark as private" can't be set** from the client's JS: there's no setter in `collectionStore`, `appStore` or `SteamClient.*`. Out of scope.
+- The methods are minified MobX actions (`toString()` shows native code) with no documented signatures. Read the state back after every write.
+
+<a id="app-overviews"></a>
+**App overviews** (checked 2026-12-05, read only)
+- `appStore.allApps` lists every app in the Steam library: 677 for this account, against 408 from `GetOwnedGames`. `appStore.GetAppOverviewByAppID(id)` also answers for apps that aren't listed.
+- Useful fields: `appid`, `display_name`, `app_type`, `optional_parent_app_id` (the full game, for playtests and servers), `visible_in_game_list`, `rt_purchased_time`, `rt_last_time_played`, `minutes_playtime_forever`, `review_percentage_with_bombs` / `review_score_with_bombs` (and `_without_bombs`), `metacritic_score`, `size_on_disk`, `sort_as`.
+- `app_type` is a bit value. Seen on this account: `1` game (506), `4` tool, which covers dedicated servers, SDKs and benchmarks (160; the Web API lists none of them), `8192` soundtrack (8), `65536` beta, which is what playtests are, `2` application, `1073741824` non-Steam shortcut. `8` (demo) is expected but wasn't present.
+- **Test servers are plain games** (`app_type 1`, no parent), e.g. "Battlerite Public Test", "Rainbow Six Siege - Test Server". Only the name gives them away.
+- **Ended playtests**: `GetOwnedGames` still lists them (here 5 playtests), but only one is in `appStore.allApps`. The others (e.g. "Deadzone Rogue 2 Playtest") have an overview by ID with `app_type 65536` and a parent, but `visible_in_game_list` is unset: Steam shows them nowhere, not even in search. `steam://nav/games/details/<id>` still opens their page.
+
+**Security**
+- While debug mode is on, any local process can script the logged-in client, including the store session. So can any web page that learns the target ID. Enable it only to apply changes, then restart Steam without the flag.
 
 ## Fallback: cloud storage file
 

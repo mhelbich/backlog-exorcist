@@ -1,6 +1,7 @@
 <script setup lang="ts">
 const links = [
   { label: 'Library', icon: 'i-lucide-library', to: '/' },
+  { label: 'Sync to Steam', icon: 'i-lucide-folder-sync', to: '/steam' },
   { label: 'Settings', icon: 'i-lucide-settings', to: '/settings' },
 ]
 </script>

@@ -1,22 +1,28 @@
 import {
   createTauriApiKeyStore,
+  createTauriSteamClientBridge,
   createTauriSteamHttpClient,
   createTauriStorage,
   openInSteam,
 } from '@backlog-exorcist/adapters/tauri'
-import { createLibraryService, createSteamWebApi, SteamApiError } from '@backlog-exorcist/core'
+import { createLibraryService, createSteamSyncService, createSteamWebApi, SteamApiError } from '@backlog-exorcist/core'
 import { isTauri } from '@tauri-apps/api/core'
 
 /** False when the Nuxt dev server is opened in a normal browser: there is no Rust side then. */
 export const inDesktopApp = isTauri()
 
 /** The key is added on the Rust side; JS never sees it (ADR 0007). */
+const storage = createTauriStorage()
+
 export const library = createLibraryService({
   api: createSteamWebApi({ http: createTauriSteamHttpClient(), apiKey: 'transport' }),
-  storage: createTauriStorage(),
+  storage,
 })
 
 export const apiKeyStore = createTauriApiKeyStore()
+
+/** Writes marks to the running Steam client through Rust (ADR 0004): preview, then apply. */
+export const steamSync = createSteamSyncService({ bridge: createTauriSteamClientBridge(), library, storage })
 
 /** Opens the game's page in the Steam client (steam:// URL built on the Rust side). */
 export const openGameInSteam = (appId: number) => openInSteam(appId)

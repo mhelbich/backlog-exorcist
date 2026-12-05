@@ -1,0 +1,17 @@
+import type { SteamClientBridge, SteamClientState, SteamClientStatus } from '@backlog-exorcist/core'
+import { defaultInvoke, type Invoke } from './invoke.ts'
+
+/**
+ * The running Steam client, through Rust commands that talk to its devtools (ADR 0004).
+ * JS sends only data (app IDs, a collection name); the scripts that run in Steam live in Rust.
+ */
+export function createTauriSteamClientBridge(invoke: Invoke = defaultInvoke): SteamClientBridge {
+  return {
+    status: () => invoke<SteamClientStatus>('steam_client_status'),
+    readState: () => invoke<SteamClientState>('steam_client_state'),
+    setHidden: (appIds, hidden) =>
+      invoke<null>('steam_client_set_hidden', { appIds: [...appIds], hidden }).then(() => undefined),
+    addToCollection: (name, appIds) =>
+      invoke<null>('steam_client_add_to_collection', { name, appIds: [...appIds] }).then(() => undefined),
+  }
+}

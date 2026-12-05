@@ -1,4 +1,5 @@
-import type { Clock, HttpClient, HttpResponse, KeyValueStorage } from '../ports.ts'
+import type { SteamClientCollection, SteamClientState, SteamClientStatus } from '../domain/steam-client.ts'
+import type { Clock, HttpClient, HttpResponse, KeyValueStorage, SteamClientBridge } from '../ports.ts'
 
 /** In-memory storage for tests and previews. */
 export class MemoryStorage implements KeyValueStorage {
@@ -49,4 +50,48 @@ export class FakeHttpClient implements HttpClient {
 
 export function fixedClock(iso: string): Clock {
   return { now: () => new Date(iso) }
+}
+
+/**
+ * In-memory Steam client. Behaves like the real one where it matters for sync: hiding is a set,
+ * adding to a missing collection creates a static one. `ignore` simulates apps Steam silently drops.
+ */
+export class FakeSteamClientBridge implements SteamClientBridge {
+  statusValue: SteamClientStatus = { kind: 'ready' }
+  readonly hidden = new Set<number>()
+  collections: SteamClientCollection[] = []
+  readonly ignore = new Set<number>()
+  readonly calls: string[] = []
+  #nextId = 1
+
+  status(): Promise<SteamClientStatus> {
+    return Promise.resolve(this.statusValue)
+  }
+
+  readState(): Promise<SteamClientState> {
+    this.calls.push('readState')
+    return Promise.resolve({ hidden: [...this.hidden], collections: this.collections.map((c) => ({ ...c })) })
+  }
+
+  setHidden(appIds: readonly number[], hidden: boolean): Promise<void> {
+    this.calls.push(`setHidden(${appIds.join(',')}, ${hidden})`)
+    for (const id of appIds) {
+      if (this.ignore.has(id)) continue
+      if (hidden) this.hidden.add(id)
+      else this.hidden.delete(id)
+    }
+    return Promise.resolve()
+  }
+
+  addToCollection(name: string, appIds: readonly number[]): Promise<void> {
+    this.calls.push(`addToCollection(${name}, ${appIds.join(',')})`)
+    let target = this.collections.find((c) => c.id.startsWith('uc-') && c.name === name && !c.dynamic && c.editable)
+    if (!target) {
+      target = { id: `uc-fake${this.#nextId++}`, name, dynamic: false, editable: true, appIds: [] }
+      this.collections.push(target)
+    }
+    const add = appIds.filter((id) => !this.ignore.has(id) && !target.appIds.includes(id))
+    this.collections = this.collections.map((c) => (c === target ? { ...c, appIds: [...c.appIds, ...add] } : c))
+    return Promise.resolve()
+  }
 }

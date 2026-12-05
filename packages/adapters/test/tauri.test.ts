@@ -1,6 +1,13 @@
 import { createLibraryService, createSteamWebApi, type HttpResponse } from '@backlog-exorcist/core'
 import { describe, expect, it } from 'vitest'
-import { createTauriApiKeyStore, createTauriSteamHttpClient, createTauriStorage, openInSteam, type Invoke } from '../src/tauri/index.ts'
+import {
+  createTauriApiKeyStore,
+  createTauriSteamClientBridge,
+  createTauriSteamHttpClient,
+  createTauriStorage,
+  openInSteam,
+  type Invoke,
+} from '../src/tauri/index.ts'
 
 function fakeInvoke(handlers: Record<string, (args: Record<string, unknown>) => unknown>) {
   const calls: { command: string; args: Record<string, unknown> }[] = []
@@ -80,5 +87,24 @@ describe('tauri adapters', () => {
     await expect(openInSteam(0, invoke)).rejects.toThrow('Not a Steam app ID')
     await expect(openInSteam(1.5, invoke)).rejects.toThrow('Not a Steam app ID')
     expect(calls).toHaveLength(1)
+  })
+
+  it('maps the Steam client bridge to steam_client_* commands with plain data', async () => {
+    const { invoke, calls } = fakeInvoke({
+      steam_client_status: () => ({ kind: 'ready' }),
+      steam_client_state: () => ({ hidden: [400], collections: [] }),
+      steam_client_set_hidden: () => null,
+      steam_client_add_to_collection: () => null,
+    })
+    const bridge = createTauriSteamClientBridge(invoke)
+
+    await expect(bridge.status()).resolves.toEqual({ kind: 'ready' })
+    await expect(bridge.readState()).resolves.toEqual({ hidden: [400], collections: [] })
+    await expect(bridge.setHidden([400, 220], true)).resolves.toBeUndefined()
+    await expect(bridge.addToCollection('Play next', [400])).resolves.toBeUndefined()
+    expect(calls.slice(2)).toEqual([
+      { command: 'steam_client_set_hidden', args: { appIds: [400, 220], hidden: true } },
+      { command: 'steam_client_add_to_collection', args: { name: 'Play next', appIds: [400] } },
+    ])
   })
 })

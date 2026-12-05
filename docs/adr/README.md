@@ -15,7 +15,7 @@ If one part of a decision is built and another isn't, split it into two ADRs rat
 | [0001](0001-tauri-and-client-only-nuxt.md) | Tauri 2 desktop app with client-only Nuxt | Accepted |
 | [0002](0002-platform-free-core-with-ports.md) | pnpm monorepo with a platform-free core behind ports | Accepted |
 | [0003](0003-read-library-via-steam-web-api.md) | Read the library through the Steam Web API | Accepted |
-| [0004](0004-write-via-steam-client-devtools.md) | Write to Steam through the Steam client's devtools | Proposed |
+| [0004](0004-write-via-steam-client-devtools.md) | Write to Steam through the Steam client's devtools | Accepted |
 | [0005](0005-never-delete-from-account.md) | The app never removes games from the Steam account | Accepted |
 | [0006](0006-api-key-never-logged.md) | The API key is read only when needed and never logged | Accepted |
 | [0007](0007-desktop-api-key-stays-in-rust.md) | In the desktop app the API key stays on the Rust side | Accepted |
@@ -23,6 +23,7 @@ If one part of a decision is built and another isn't, split it into two ADRs rat
 | [0009](0009-docker-for-checks.md) | Docker for lint, typecheck and tests only | Accepted |
 | [0010](0010-release-builds.md) | Release builds: Linux in Docker, Windows and macOS in CI | Proposed |
 | [0011](0011-desktop-storage.md) | Desktop storage: JSON files behind KeyValueStorage first | Accepted (slice 1) |
+| [0012](0012-steam-is-the-source-of-truth-for-organization.md) | Steam is the source of truth for organization; the app edits it with pending changes | Proposed |
 
 ## Template
 
