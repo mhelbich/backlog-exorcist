@@ -37,3 +37,33 @@ export const privateProfileResponse = { response: {} }
 
 export const vanityFound = { response: { steamid: TEST_STEAM_ID, success: 1 } }
 export const vanityNotFound = { response: { success: 42, message: 'No match' } }
+
+/** IStoreBrowseService/GetItems with include_assets (trimmed). 999999 is unknown to the store. */
+export const storeItemsResponse = {
+  response: {
+    store_items: [
+      {
+        item_type: 0,
+        id: 3527290,
+        success: 1,
+        visible: true,
+        name: 'PEAK',
+        appid: 3527290,
+        assets: {
+          asset_url_format: 'steam/apps/3527290/${FILENAME}?t=1792684718',
+          header: '31bac6b2eccf09b368f5e95ce510bae2baf3cfcd/header.jpg',
+          library_capsule: '480bd879ac737921bfa2529a6fea15961267ad21/library_600x900.jpg',
+        },
+      },
+      {
+        item_type: 0,
+        id: 400,
+        success: 1,
+        appid: 400,
+        // Older apps: no library capsule in the store data.
+        assets: { asset_url_format: 'steam/apps/400/${FILENAME}?t=1', header: 'header.jpg' },
+      },
+      { item_type: 0, id: 999999, success: 2 },
+    ],
+  },
+}

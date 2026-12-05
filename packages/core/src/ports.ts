@@ -1,4 +1,4 @@
-import type { OwnedGame, SteamId64 } from './domain/game.ts'
+import type { GameImageUrls, OwnedGame, SteamId64 } from './domain/game.ts'
 
 /**
  * Ports: the only way core reaches the outside world.
@@ -31,6 +31,8 @@ export interface SteamWebApi {
   /** Returns null when no profile has this custom URL. */
   resolveVanityUrl(vanity: string): Promise<SteamId64 | null>
   getOwnedGames(steamId: SteamId64): Promise<OwnedGame[]>
+  /** Current image URLs from the store, batched. Apps the store doesn't know are absent from the map. */
+  getStoreImages(appIds: readonly number[]): Promise<Map<number, GameImageUrls>>
 }
 
 export const systemClock: Clock = { now: () => new Date() }

@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { gameImages, type Mark, type PlaytimeBucket } from '@backlog-exorcist/core'
+import type { Mark, PlaytimeBucket } from '@backlog-exorcist/core'
 import type { TableColumn } from '@nuxt/ui'
 import { errorMessage, inDesktopApp, openGameInSteam } from '~/lib/services'
 
 interface Row {
   appId: number
   name: string
+  headerUrl: string
   playtimeMinutes: number
   lastPlayedAt: number | null
   bucket: PlaytimeBucket
@@ -49,6 +50,7 @@ const rows = computed<Row[]>(() =>
     .map((e) => ({
       appId: e.game.appId,
       name: e.game.name,
+      headerUrl: e.images.header,
       playtimeMinutes: e.game.playtimeMinutes,
       lastPlayedAt: e.game.lastPlayedAt?.getTime() ?? null,
       bucket: e.bucket,
@@ -132,7 +134,7 @@ const columns: TableColumn<Row>[] = [
     header: '',
     cell: ({ row }) =>
       h('img', {
-        src: gameImages.header(row.original.appId),
+        src: row.original.headerUrl,
         alt: '',
         loading: 'lazy',
         class: 'h-[45px] w-24 rounded object-cover bg-elevated',

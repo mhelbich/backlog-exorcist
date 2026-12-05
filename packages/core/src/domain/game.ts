@@ -31,8 +31,20 @@ export function playtimeBucket(game: Pick<OwnedGame, 'playtimeMinutes'>): Playti
   return 'played'
 }
 
+/** Image URLs for one game, as resolved from the store (or the legacy fallback). */
+export interface GameImageUrls {
+  /** 460x215 store header. */
+  readonly header: string
+  /** 600x900 portrait library capsule; null when Steam has none. */
+  readonly capsule: string | null
+}
+
 const CDN = 'https://cdn.cloudflare.steamstatic.com/steam/apps'
 
+/**
+ * Legacy URL patterns. Newer games keep their images under hashed paths, so these 404 for them;
+ * use the URLs from `SteamWebApi.getStoreImages` and fall back to these only when the store has none.
+ */
 export const gameImages = {
   /** 460x215 store header, available for almost every app. */
   header: (appId: number) => `${CDN}/${appId}/header.jpg`,
@@ -41,3 +53,7 @@ export const gameImages = {
   icon: (appId: number, iconHash: string) =>
     `https://media.steampowered.com/steamcommunity/public/images/apps/${appId}/${iconHash}.jpg`,
 } as const
+
+export function legacyImageUrls(appId: number): GameImageUrls {
+  return { header: gameImages.header(appId), capsule: gameImages.capsule(appId) }
+}

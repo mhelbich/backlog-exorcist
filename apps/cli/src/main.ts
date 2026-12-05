@@ -38,8 +38,13 @@ async function main(args: string[]): Promise<void> {
       return
     }
     case 'refresh': {
-      const snapshot = await service.refresh()
+      const { snapshot, imagesResolved } = await service.refresh()
       console.log(`Fetched ${snapshot.games.length} games for ${snapshot.steamId}`)
+      console.log(
+        imagesResolved === null
+          ? 'Image lookup failed; keeping previous image URLs.'
+          : `Resolved store images for ${imagesResolved} of ${snapshot.games.length} games.`,
+      )
       return
     }
     case 'summary': {

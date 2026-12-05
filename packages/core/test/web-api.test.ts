@@ -1,9 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import { createSteamWebApi, parseOwnedGames, SteamApiError, type SteamId64 } from '../src/index.ts'
+import {
+  createSteamWebApi,
+  parseOwnedGames,
+  parseStoreImages,
+  STORE_ITEMS_BATCH,
+  SteamApiError,
+  type SteamId64,
+} from '../src/index.ts'
 import { FakeHttpClient } from '../src/testing/fakes.ts'
 import {
   ownedGamesResponse,
   privateProfileResponse,
+  storeItemsResponse,
   TEST_KEY,
   TEST_STEAM_ID,
   vanityFound,
@@ -123,3 +131,62 @@ describe('createSteamWebApi', () => {
     expect(http.requests).toHaveLength(0)
   })
 })
+
+describe('parseStoreImages', () => {
+  it('builds hashed store URLs from asset_url_format', () => {
+    const images = parseStoreImages(storeItemsResponse)
+    expect(images.get(3527290)).toEqual({
+      header:
+        'https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/3527290/31bac6b2eccf09b368f5e95ce510bae2baf3cfcd/header.jpg?t=1792684718',
+      capsule:
+        'https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/3527290/480bd879ac737921bfa2529a6fea15961267ad21/library_600x900.jpg?t=1792684718',
+    })
+    expect(images.get(400)?.capsule).toBeNull()
+    expect(images.has(999999)).toBe(false)
+  })
+
+  it('ignores items with unusable asset data', () => {
+    const images = parseStoreImages({
+      response: {
+        store_items: [
+          { appid: 1, assets: { asset_url_format: 'steam/apps/1/x', header: 'header.jpg' } },
+          { appid: 2, assets: { asset_url_format: 'steam/apps/2/${FILENAME}', header: 'a b/<script>.jpg' } },
+          { appid: 3, assets: { asset_url_format: 'steam/apps/3/${FILENAME}' } },
+        ],
+      },
+    })
+    expect(images.size).toBe(0)
+  })
+
+  it('rejects bodies without store_items', () => {
+    expect(() => parseStoreImages({ response: {} })).toThrow(expect.objectContaining({ kind: 'invalid-response' }) as Error)
+  })
+})
+
+describe('getStoreImages', () => {
+  it(`asks the store in batches of ${STORE_ITEMS_BATCH}`, async () => {
+    const http = new FakeHttpClient().on((url) =>
+      url.pathname === '/IStoreBrowseService/GetItems/v1/' ? { status: 200, body: { response: { store_items: [] } } } : undefined,
+    )
+    const appIds = Array.from({ length: STORE_ITEMS_BATCH * 2 + 3 }, (_, i) => i + 1)
+    await api(http).getStoreImages(appIds)
+
+    const batches = http.requests.map((request) => {
+      const input = JSON.parse(request.searchParams.get('input_json') ?? '{}') as {
+        ids: { appid: number }[]
+        data_request: { include_assets: boolean }
+      }
+      expect(input.data_request.include_assets).toBe(true)
+      return input.ids.map((id) => id.appid)
+    })
+    expect(batches.map((b) => b.length)).toEqual([STORE_ITEMS_BATCH, STORE_ITEMS_BATCH, 3])
+    expect(batches.flat()).toEqual(appIds)
+  })
+
+  it('makes no request for an empty list', async () => {
+    const http = new FakeHttpClient()
+    await expect(api(http).getStoreImages([])).resolves.toEqual(new Map())
+    expect(http.requests).toHaveLength(0)
+  })
+})
+

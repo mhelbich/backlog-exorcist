@@ -8,12 +8,20 @@ import {
   type LibraryService,
 } from '../src/index.ts'
 import { FakeHttpClient, fixedClock, MemoryStorage } from '../src/testing/fakes.ts'
-import { ownedGamesResponse, TEST_KEY, TEST_STEAM_ID, vanityFound, vanityNotFound } from './fixtures/steam.ts'
+import {
+  ownedGamesResponse,
+  storeItemsResponse,
+  TEST_KEY,
+  TEST_STEAM_ID,
+  vanityFound,
+  vanityNotFound,
+} from './fixtures/steam.ts'
 
 describe('library service', () => {
   let http: FakeHttpClient
   let storage: MemoryStorage
   let service: LibraryService
+  let storeStatus: number
 
   beforeEach(() => {
     http = new FakeHttpClient().on((url) => {
@@ -21,9 +29,11 @@ describe('library service', () => {
         return { status: 200, body: url.searchParams.get('vanityurl') === 'BacklogHero' ? vanityFound : vanityNotFound }
       }
       if (url.pathname === '/IPlayerService/GetOwnedGames/v1/') return { status: 200, body: ownedGamesResponse }
+      if (url.pathname === '/IStoreBrowseService/GetItems/v1/') return { status: storeStatus, body: storeItemsResponse }
       return undefined
     })
     storage = new MemoryStorage()
+    storeStatus = 200
     service = createLibraryService({
       api: createSteamWebApi({ http, apiKey: () => Promise.resolve(TEST_KEY) }),
       storage,
@@ -121,4 +131,30 @@ describe('library service', () => {
     await service.reset()
     expect(storage.data.size).toBe(0)
   })
+
+  describe('images', () => {
+    const headerOf = async (appId: number) =>
+      (await service.getLibrary())?.entries.find((e) => e.game.appId === appId)?.images.header
+
+    it('uses store URLs where known and the legacy pattern otherwise', async () => {
+      await service.connectProfile(TEST_STEAM_ID)
+      const result = await service.refresh()
+
+      expect(result.imagesResolved).toBe(2) // 400 and PEAK; PEAK isn't owned in the fixture, which is fine
+      expect(await headerOf(400)).toBe('https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/400/header.jpg?t=1')
+      expect(await headerOf(230410)).toBe('https://cdn.cloudflare.steamstatic.com/steam/apps/230410/header.jpg')
+    })
+
+    it('keeps the refresh and the previous image URLs when the lookup fails', async () => {
+      await service.connectProfile(TEST_STEAM_ID)
+      await service.refresh()
+      storeStatus = 500
+
+      const result = await service.refresh()
+      expect(result.imagesResolved).toBeNull()
+      expect(result.snapshot.games).toHaveLength(4)
+      expect(await headerOf(400)).toContain('store_item_assets')
+    })
+  })
 })
+

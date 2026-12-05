@@ -1,4 +1,4 @@
-import { isSteamId64, type OwnedGame, type SteamId64 } from '../domain/game.ts'
+import { isSteamId64, type GameImageUrls, type OwnedGame, type SteamId64 } from '../domain/game.ts'
 import { isMark, type Mark, type MarkMap } from '../domain/mark.ts'
 import type { KeyValueStorage } from '../ports.ts'
 
@@ -12,6 +12,7 @@ const KEYS = {
   profile: 'profile.v1',
   snapshot: 'library.snapshot.v1',
   marks: 'library.marks.v1',
+  images: 'library.images.v1',
 } as const
 
 /** Serializes core state into a KeyValueStorage. Corrupt entries read as "absent" rather than crashing the app. */
@@ -70,6 +71,24 @@ export class LibraryRepository {
 
   async saveMarks(marks: MarkMap): Promise<void> {
     await this.#storage.set(KEYS.marks, JSON.stringify(Object.fromEntries(marks)))
+  }
+
+  async getImages(): Promise<Map<number, GameImageUrls>> {
+    const parsed = safeJson(await this.#storage.get(KEYS.images))
+    const images = new Map<number, GameImageUrls>()
+    if (!isRecord(parsed)) return images
+    for (const [appId, value] of Object.entries(parsed)) {
+      const id = Number(appId)
+      if (!Number.isInteger(id) || !isRecord(value)) continue
+      const { header, capsule } = value
+      if (typeof header !== 'string') continue
+      images.set(id, { header, capsule: typeof capsule === 'string' ? capsule : null })
+    }
+    return images
+  }
+
+  async saveImages(images: ReadonlyMap<number, GameImageUrls>): Promise<void> {
+    await this.#storage.set(KEYS.images, JSON.stringify(Object.fromEntries(images)))
   }
 
   async clear(): Promise<void> {

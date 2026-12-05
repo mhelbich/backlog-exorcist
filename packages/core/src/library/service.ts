@@ -1,4 +1,11 @@
-import { playtimeBucket, type OwnedGame, type PlaytimeBucket, type SteamId64 } from '../domain/game.ts'
+import {
+  legacyImageUrls,
+  playtimeBucket,
+  type GameImageUrls,
+  type OwnedGame,
+  type PlaytimeBucket,
+  type SteamId64,
+} from '../domain/game.ts'
 import type { Mark } from '../domain/mark.ts'
 import { parseProfileInput } from '../domain/profile-input.ts'
 import { systemClock, type Clock, type KeyValueStorage, type SteamWebApi } from '../ports.ts'
@@ -19,6 +26,14 @@ export interface LibraryEntry {
   readonly game: OwnedGame
   readonly mark: Mark | null
   readonly bucket: PlaytimeBucket
+  /** From the store when known, otherwise the legacy URL pattern (which 404s for many newer games). */
+  readonly images: GameImageUrls
+}
+
+export interface RefreshResult {
+  readonly snapshot: LibrarySnapshot
+  /** How many games got image URLs from the store; null if the lookup failed (old URLs are kept). */
+  readonly imagesResolved: number | null
 }
 
 export interface LibrarySummary {
@@ -56,24 +71,39 @@ export function createLibraryService({ api, storage, clock = systemClock }: Libr
 
     getSteamId: () => repo.getSteamId(),
 
-    /** Fetch the owned games from Steam and replace the local snapshot. Marks are kept. */
-    async refresh(): Promise<LibrarySnapshot> {
+    /**
+     * Fetch the owned games from Steam and replace the local snapshot. Marks are kept.
+     * Then look up current image URLs; a failed lookup doesn't fail the refresh.
+     */
+    async refresh(): Promise<RefreshResult> {
       const steamId = await repo.getSteamId()
       if (steamId === null) throw new NoProfileError()
       const games = await api.getOwnedGames(steamId)
       const snapshot: LibrarySnapshot = { steamId, fetchedAt: clock.now(), games }
       await repo.saveSnapshot(snapshot)
-      return snapshot
+
+      let imagesResolved: number | null = null
+      try {
+        const fresh = await api.getStoreImages(games.map((g) => g.appId))
+        const merged = new Map(await repo.getImages())
+        for (const [appId, urls] of fresh) merged.set(appId, urls)
+        await repo.saveImages(merged)
+        imagesResolved = fresh.size
+      } catch {
+        // Images are cosmetic: keep the previous URLs and the legacy fallback.
+      }
+      return { snapshot, imagesResolved }
     },
 
     /** The stored library joined with local marks; null until the first refresh. */
     async getLibrary(): Promise<LibraryView | null> {
-      const [snapshot, marks] = await Promise.all([repo.getSnapshot(), repo.getMarks()])
+      const [snapshot, marks, images] = await Promise.all([repo.getSnapshot(), repo.getMarks(), repo.getImages()])
       if (snapshot === null) return null
       const entries = snapshot.games.map((game) => ({
         game,
         mark: marks.get(game.appId) ?? null,
         bucket: playtimeBucket(game),
+        images: images.get(game.appId) ?? legacyImageUrls(game.appId),
       }))
       return { steamId: snapshot.steamId, fetchedAt: snapshot.fetchedAt, entries, summary: summarize(entries) }
     },
@@ -88,7 +118,7 @@ export function createLibraryService({ api, storage, clock = systemClock }: Libr
       await repo.saveMarks(marks)
     },
 
-    /** Forget profile, snapshot and marks. */
+    /** Forget profile, snapshot, marks and image URLs. */
     reset: () => repo.clear(),
   }
 }

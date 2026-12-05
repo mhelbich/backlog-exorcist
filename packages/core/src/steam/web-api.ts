@@ -1,4 +1,4 @@
-import { isSteamId64, type OwnedGame } from '../domain/game.ts'
+import { isSteamId64, type GameImageUrls, type OwnedGame } from '../domain/game.ts'
 import type { HttpClient, HttpResponse, SteamWebApi } from '../ports.ts'
 
 export type SteamApiErrorKind =
@@ -29,6 +29,9 @@ export class SteamApiError extends Error {
 }
 
 const BASE = 'https://api.steampowered.com'
+const STORE_ASSETS = 'https://shared.akamai.steamstatic.com/store_item_assets/'
+/** App IDs per IStoreBrowseService/GetItems request; keeps the URL well under common length limits. */
+export const STORE_ITEMS_BATCH = 50
 
 export interface SteamWebApiOptions {
   readonly http: HttpClient
@@ -82,6 +85,22 @@ export function createSteamWebApi({ http, apiKey, baseUrl = BASE }: SteamWebApiO
       })
       return parseOwnedGames(body)
     },
+
+    async getStoreImages(appIds) {
+      const images = new Map<number, GameImageUrls>()
+      for (let start = 0; start < appIds.length; start += STORE_ITEMS_BATCH) {
+        const batch = appIds.slice(start, start + STORE_ITEMS_BATCH)
+        const body = await call('/IStoreBrowseService/GetItems/v1/', {
+          input_json: JSON.stringify({
+            ids: batch.map((appid) => ({ appid })),
+            context: { language: 'english', country_code: 'US' },
+            data_request: { include_assets: true },
+          }),
+        })
+        for (const [appId, urls] of parseStoreImages(body)) images.set(appId, urls)
+      }
+      return images
+    },
   }
 }
 
@@ -128,6 +147,31 @@ function parseGame(raw: unknown, index: number): OwnedGame {
     iconHash: typeof icon === 'string' && icon !== '' ? icon : null,
   }
 }
+
+/**
+ * Exported for tests with recorded responses. Builds URLs from `assets.asset_url_format`
+ * (e.g. `steam/apps/123/${FILENAME}?t=…`) and the hashed file names (e.g. `ab12…/header.jpg`).
+ */
+export function parseStoreImages(body: unknown): Map<number, GameImageUrls> {
+  const items = field(field(body, 'response'), 'store_items')
+  if (!Array.isArray(items)) throw invalid('GetItems', 'store_items is not an array')
+  const images = new Map<number, GameImageUrls>()
+  for (const item of items) {
+    const appId = field(item, 'appid')
+    const assets = field(item, 'assets')
+    const format = field(assets, 'asset_url_format')
+    if (typeof appId !== 'number' || typeof format !== 'string' || !format.includes('${FILENAME}')) continue
+    const url = (name: unknown) =>
+      typeof name === 'string' && SAFE_ASSET.test(name) ? STORE_ASSETS + format.replace('${FILENAME}', name) : null
+    const header = url(field(assets, 'header'))
+    if (header === null) continue
+    images.set(appId, { header, capsule: url(field(assets, 'library_capsule')) })
+  }
+  return images
+}
+
+/** Hashed asset paths look like `<hex>/header.jpg`; anything else is ignored. */
+const SAFE_ASSET = /^[\w./-]+$/
 
 function field(value: unknown, key: string): unknown {
   return value !== null && typeof value === 'object' ? (value as Record<string, unknown>)[key] : undefined
