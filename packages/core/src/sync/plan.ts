@@ -1,7 +1,5 @@
-import { MARKS } from '../domain/mark.ts'
 import { findWritableCollection, type SteamClientState } from '../domain/steam-client.ts'
-import type { LibraryEntry } from '../library/service.ts'
-import { DEFAULT_SYNC_RULES, type SyncRules } from './rules.ts'
+import type { PendingChange } from './changes.ts'
 
 export interface SyncGame {
   readonly appId: number
@@ -13,83 +11,123 @@ export interface CollectionChange {
   /** null: the collection doesn't exist yet and will be created. */
   readonly existingId: string | null
   readonly add: readonly SyncGame[]
+  readonly remove: readonly SyncGame[]
 }
 
+export interface SkippedChange {
+  readonly change: PendingChange
+  readonly game: SyncGame
+  readonly reason: string
+}
+
+/** The queued changes, diffed against fresh client state. */
 export interface SyncPlan {
   readonly hide: readonly SyncGame[]
   readonly unhide: readonly SyncGame[]
-  /** Only collections that get at least one game. */
+  /** Only collections with at least one game to add or remove. */
   readonly collections: readonly CollectionChange[]
-  /** Changes the plan skips, as sentences for the user. */
-  readonly skipped: readonly string[]
+  /** Queued changes Steam already has. They leave the queue when the plan is applied. */
+  readonly done: readonly PendingChange[]
+  /** Queued changes that can't be applied. They stay queued until the user discards them. */
+  readonly skipped: readonly SkippedChange[]
+}
+
+type ClientOrganization = Pick<SteamClientState, 'hidden' | 'collections'>
+type Verdict = 'done' | 'todo' | { readonly skip: string }
+
+/** Where a queued change stands against this client state. */
+export function judgeChange(change: PendingChange, state: ClientOrganization): Verdict {
+  if (change.kind === 'hidden') return state.hidden.includes(change.appId) === change.hidden ? 'done' : 'todo'
+
+  const target = findWritableCollection(state.collections, change.collection)
+  if (target) return target.appIds.includes(change.appId) === change.member ? 'done' : 'todo'
+
+  const others = state.collections.filter((c) => c.name === change.collection)
+  if (others.length === 0) return change.member ? 'todo' : 'done'
+  if (!change.member && !others.some((c) => c.appIds.includes(change.appId))) return 'done'
+  return { skip: `"${change.collection}" is a dynamic or system collection, so the app can't change it.` }
 }
 
 /**
- * What has to change in Steam so that it matches the marks under these rules. Additive only:
- * it never removes a game from a collection and never touches unmarked games.
+ * What has to happen in Steam for the queue to be true. Changes Steam already has are listed as
+ * done, changes it can't take as skipped; nothing outside the queue is touched.
  */
-export function planSync(
-  entries: readonly LibraryEntry[],
-  state: Pick<SteamClientState, 'hidden' | 'collections'>,
-  rules: SyncRules = DEFAULT_SYNC_RULES,
+export function planChanges(
+  queue: readonly PendingChange[],
+  state: ClientOrganization,
+  nameOf: (appId: number) => string = (appId) => `App ${appId}`,
 ): SyncPlan {
-  const hidden = new Set(state.hidden)
+  const game = (appId: number): SyncGame => ({ appId, name: nameOf(appId) })
   const hide: SyncGame[] = []
   const unhide: SyncGame[] = []
-  /** Collection name → games to put there, in mark order. Several marks can share a collection. */
-  const wanted = new Map<string, LibraryEntry[]>()
+  const collections = new Map<string, { add: SyncGame[]; remove: SyncGame[] }>()
+  const done: PendingChange[] = []
+  const skipped: SkippedChange[] = []
 
-  for (const mark of MARKS) {
-    const rule = rules[mark]
-    const marked = entries.filter((e) => e.mark === mark)
-    if (rule.visibility === 'hide') hide.push(...marked.filter((e) => !hidden.has(e.game.appId)).map(game))
-    if (rule.visibility === 'unhide') unhide.push(...marked.filter((e) => hidden.has(e.game.appId)).map(game))
-    if (rule.collection !== null && marked.length > 0) {
-      wanted.set(rule.collection, [...(wanted.get(rule.collection) ?? []), ...marked])
+  for (const change of queue) {
+    const verdict = judgeChange(change, state)
+    if (verdict === 'done') {
+      done.push(change)
+    } else if (verdict !== 'todo') {
+      skipped.push({ change, game: game(change.appId), reason: verdict.skip })
+    } else if (change.kind === 'hidden') {
+      const list = change.hidden ? hide : unhide
+      list.push(game(change.appId))
+    } else {
+      const entry = collections.get(change.collection) ?? { add: [], remove: [] }
+      const list = change.member ? entry.add : entry.remove
+      list.push(game(change.appId))
+      collections.set(change.collection, entry)
     }
   }
 
-  const collections: CollectionChange[] = []
-  const skipped: string[] = []
-  for (const [name, marked] of wanted) {
-    const target = findWritableCollection(state.collections, name)
-    if (target === undefined && state.collections.some((c) => c.name === name)) {
-      skipped.push(`"${name}" exists in Steam but is a dynamic or system collection, so games can't be added to it.`)
-      continue
-    }
-    const present = new Set(target?.appIds)
-    const add = marked.filter((e) => !present.has(e.game.appId)).map(game)
-    if (add.length > 0) collections.push({ name, existingId: target?.id ?? null, add })
+  return {
+    hide,
+    unhide,
+    collections: [...collections].map(([name, c]) => ({
+      name,
+      existingId: findWritableCollection(state.collections, name)?.id ?? null,
+      add: c.add,
+      remove: c.remove,
+    })),
+    done,
+    skipped,
   }
-
-  return { hide, unhide, collections, skipped }
 }
 
-function game(e: LibraryEntry): SyncGame {
-  return { appId: e.game.appId, name: e.game.name }
+/** The changes this plan writes, as queue entries. */
+export function plannedChanges(plan: SyncPlan): PendingChange[] {
+  return [
+    ...plan.hide.map((g): PendingChange => ({ kind: 'hidden', appId: g.appId, hidden: true })),
+    ...plan.unhide.map((g): PendingChange => ({ kind: 'hidden', appId: g.appId, hidden: false })),
+    ...plan.collections.flatMap((c) => [
+      ...c.add.map((g): PendingChange => ({ kind: 'collection', appId: g.appId, collection: c.name, member: true })),
+      ...c.remove.map((g): PendingChange => ({ kind: 'collection', appId: g.appId, collection: c.name, member: false })),
+    ]),
+  ]
 }
 
 export function changeCount(plan: SyncPlan): number {
-  return plan.hide.length + plan.unhide.length + plan.collections.reduce((n, c) => n + c.add.length, 0)
+  return plan.hide.length + plan.unhide.length + plan.collections.reduce((n, c) => n + c.add.length + c.remove.length, 0)
 }
 
 export interface SyncFailure {
   readonly game: SyncGame
-  readonly change: 'hide' | 'unhide' | `add to "${string}"`
+  readonly change: PendingChange
 }
 
-/** Compares the plan with the state read back after applying it. */
-export function verifySync(plan: SyncPlan, after: Pick<SteamClientState, 'hidden' | 'collections'>): SyncFailure[] {
-  const hidden = new Set(after.hidden)
-  const failures: SyncFailure[] = [
-    ...plan.hide.filter((g) => !hidden.has(g.appId)).map((game) => ({ game, change: 'hide' as const })),
-    ...plan.unhide.filter((g) => hidden.has(g.appId)).map((game) => ({ game, change: 'unhide' as const })),
-  ]
-  for (const c of plan.collections) {
-    const present = new Set(findWritableCollection(after.collections, c.name)?.appIds)
-    for (const game of c.add) {
-      if (!present.has(game.appId)) failures.push({ game, change: `add to "${c.name}"` })
-    }
-  }
-  return failures
+/** The planned changes Steam doesn't show after applying, found by reading its state back. */
+export function verifySync(plan: SyncPlan, after: ClientOrganization): SyncFailure[] {
+  const names = new Map(
+    [...plan.hide, ...plan.unhide, ...plan.collections.flatMap((c) => [...c.add, ...c.remove])].map((g) => [g.appId, g.name]),
+  )
+  return plannedChanges(plan)
+    .filter((change) => judgeChange(change, after) !== 'done')
+    .map((change) => ({ game: { appId: change.appId, name: names.get(change.appId) ?? `App ${change.appId}` }, change }))
+}
+
+/** "hide", "add to "Coop"" and so on, for messages. */
+export function describeChange(change: PendingChange): string {
+  if (change.kind === 'hidden') return change.hidden ? 'hide' : 'unhide'
+  return change.member ? `add to "${change.collection}"` : `remove from "${change.collection}"`
 }

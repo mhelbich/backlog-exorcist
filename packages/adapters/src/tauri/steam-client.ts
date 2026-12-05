@@ -13,5 +13,7 @@ export function createTauriSteamClientBridge(invoke: Invoke = defaultInvoke): St
       invoke<null>('steam_client_set_hidden', { appIds: [...appIds], hidden }).then(() => undefined),
     addToCollection: (name, appIds) =>
       invoke<null>('steam_client_add_to_collection', { name, appIds: [...appIds] }).then(() => undefined),
+    removeFromCollection: (name, appIds) =>
+      invoke<null>('steam_client_remove_from_collection', { name, appIds: [...appIds] }).then(() => undefined),
   }
 }

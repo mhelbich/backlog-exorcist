@@ -24,7 +24,7 @@ export const library = createLibraryService({
 
 export const apiKeyStore = createTauriApiKeyStore()
 
-/** Writes marks to the running Steam client through Rust (ADR 0004): preview, then apply. */
+/** Pending changes to Steam's organization (ADR 0012), applied through Rust (ADR 0004): queue, review, apply. */
 export const steamSync = createSteamSyncService({ bridge: steamClient, library, storage })
 
 /** Opens the game's page in the Steam client (steam:// URL built on the Rust side). */

@@ -35,6 +35,7 @@ pub fn run() {
             steam_client::steam_client_state,
             steam_client::steam_client_set_hidden,
             steam_client::steam_client_add_to_collection,
+            steam_client::steam_client_remove_from_collection,
         ])
         .run(tauri::generate_context!())
         .expect("error while running the tauri application");

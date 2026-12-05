@@ -47,6 +47,6 @@ The Web API stays the baseline for the library ([0003](0003-read-library-via-ste
 ## Action items
 - [x] Spike: `RemoveApps`, renaming a collection, `appStore.allApps`, what overviews say about apps missing from the library ([roadmap](../roadmap.md#slice-2-organize-the-library-through-the-steam-client))
 - [x] Client snapshot, stored and shown in the library table (read only)
-- [ ] Pending changes, bulk actions in the table, review-and-apply page
+- [x] Pending changes, bulk actions in the table, review-and-apply page
 - [ ] Collections management (create, rename, delete)
 - [ ] Automations with conditions on marks and app kinds, presets

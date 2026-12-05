@@ -90,7 +90,7 @@ describe('reading from Steam', () => {
   })
 
   it('stores the client state, asking for the Web API games by ID', async () => {
-    await expect(library.readFromSteam()).resolves.toEqual({ apps: 5, hidden: 1, collections: 4 })
+    await expect(library.readFromSteam()).resolves.toMatchObject({ apps: 5, hidden: 1, collections: 4 })
     const view = await library.getLibrary()
     expect(view?.steamReadAt).toEqual(new Date('2026-12-05T12:00:00Z'))
   })

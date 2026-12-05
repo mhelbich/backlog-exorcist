@@ -102,4 +102,13 @@ export class FakeSteamClientBridge implements SteamClientBridge {
     this.collections = this.collections.map((c) => (c === target ? { ...c, appIds: [...c.appIds, ...add] } : c))
     return Promise.resolve()
   }
+
+  removeFromCollection(name: string, appIds: readonly number[]): Promise<void> {
+    this.calls.push(`removeFromCollection(${name}, ${appIds.join(',')})`)
+    const target = this.collections.find((c) => c.id.startsWith('uc-') && c.name === name && !c.dynamic && c.editable)
+    if (!target) return Promise.resolve()
+    const drop = new Set(appIds.filter((id) => !this.ignore.has(id)))
+    this.collections = this.collections.map((c) => (c === target ? { ...c, appIds: c.appIds.filter((id) => !drop.has(id)) } : c))
+    return Promise.resolve()
+  }
 }

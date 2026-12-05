@@ -154,6 +154,25 @@ pub fn add_to_collection_js(name: &str, app_ids: &[u32]) -> String {
     )
 }
 
+/// Takes apps out of the static user collection with this name. No such collection: nothing to do.
+/// Like AddApps, RemoveApps silently ignores bare IDs and needs overviews.
+pub fn remove_from_collection_js(name: &str, app_ids: &[u32]) -> String {
+    format!(
+        r#"(async () => {{
+  const name = {name}, ids = {ids};
+  const c = collectionStore.GetUserCollectionsByName(name)
+    .find((c) => String(c.id).startsWith('uc-') && !c.bIsDynamic && c.bAllowsDragAndDrop);
+  if (!c) return true;
+  const overviews = ids.map((id) => appStore.GetAppOverviewByAppID(id)).filter(Boolean);
+  c.AsDragDropCollection().RemoveApps(overviews);
+  await c.Save();
+  return true;
+}})()"#,
+        name = json!(name),
+        ids = json!(app_ids)
+    )
+}
+
 pub fn validate_app_ids(app_ids: &[u32]) -> Result<(), String> {
     if app_ids.is_empty() || app_ids.len() > MAX_APPS {
         return Err(format!("Expected 1 to {MAX_APPS} app IDs."));
@@ -283,6 +302,13 @@ pub async fn steam_client_add_to_collection(name: String, app_ids: Vec<u32>) -> 
     evaluate(&add_to_collection_js(&name, &app_ids)).await.map(|_| ())
 }
 
+#[tauri::command]
+pub async fn steam_client_remove_from_collection(name: String, app_ids: Vec<u32>) -> Result<(), String> {
+    validate_name(&name)?;
+    validate_app_ids(&app_ids)?;
+    evaluate(&remove_from_collection_js(&name, &app_ids)).await.map(|_| ())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -306,6 +332,9 @@ mod tests {
     fn embeds_names_as_json_literals() {
         let js = add_to_collection_js(r#"x'); alert(1); ("\"#, &[400, 220]);
         assert!(js.contains(r#"const name = "x'); alert(1); (\"\\", ids = [400,220];"#));
+        let js = remove_from_collection_js(r#"x'); alert(1); ("\"#, &[400]);
+        assert!(js.contains(r#"const name = "x'); alert(1); (\"\\", ids = [400];"#));
+        assert!(js.contains("RemoveApps(overviews)"));
         assert_eq!(
             set_hidden_js(&[1, 2], true),
             "(async () => { await collectionStore.SetAppsAsHidden([1,2], true); return true; })()"

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { AppKind, Mark, PlaytimeBucket } from '@backlog-exorcist/core'
-import type { TableColumn } from '@nuxt/ui'
+import type { AppKind, Mark, PendingChange, PlaytimeBucket } from '@backlog-exorcist/core'
+import type { DropdownMenuItem, TableColumn } from '@nuxt/ui'
 import { errorMessage, inDesktopApp, openGameInSteam } from '~/lib/services'
 
 interface Row {
@@ -18,21 +18,25 @@ interface Row {
   collections: readonly string[]
   shared: boolean
   triage: boolean
+  /** Queued, not yet in Steam: true will hide, false will unhide. */
+  pendingHidden: boolean | null
+  pendingAdd: readonly string[]
+  pendingRemove: readonly string[]
 }
 
 const UButton = resolveComponent('UButton')
 const UCheckbox = resolveComponent('UCheckbox')
 const UBadge = resolveComponent('UBadge')
-const UTooltip = resolveComponent('UTooltip')
 const toast = useToast()
 
 const { view, steamId, loading, refreshing, readingSteam, error, load, refresh, readFromSteam, setMark } = useLibrary()
 onMounted(load)
+const { byApp, queue } = usePendingChanges()
 
 // ---- filters -------------------------------------------------------------
 type BucketFilter = PlaytimeBucket | 'all'
 type MarkFilter = Mark | 'unmarked' | 'all'
-type ShowFilter = 'triage' | 'all' | 'other-apps' | 'shared' | 'hidden' | 'not-in-library'
+type ShowFilter = 'triage' | 'all' | 'other-apps' | 'shared' | 'hidden' | 'not-in-library' | 'pending'
 const search = ref('')
 const bucketFilter = ref<BucketFilter>('all')
 const markFilter = ref<MarkFilter>('all')
@@ -46,6 +50,7 @@ const showItems = [
   { label: 'Family shared', value: 'shared' },
   { label: 'Hidden in Steam', value: 'hidden' },
   { label: 'Not in Steam library', value: 'not-in-library' },
+  { label: 'With pending changes', value: 'pending' },
 ] satisfies { label: string; value: ShowFilter }[]
 const collectionItems = computed(() => {
   const names = new Set((view.value?.entries ?? []).flatMap((e) => e.steam?.collections ?? []))
@@ -69,6 +74,8 @@ function shown(row: Row): boolean {
       return row.hidden
     case 'not-in-library':
       return !row.inLibrary
+    case 'pending':
+      return row.pendingHidden !== null || row.pendingAdd.length > 0 || row.pendingRemove.length > 0
   }
 }
 function inCollection(row: Row): boolean {
@@ -95,29 +102,43 @@ const rows = computed<Row[]>(() =>
   (view.value?.entries ?? [])
     .filter((e) => bucketFilter.value === 'all' || e.bucket === bucketFilter.value)
     .filter((e) => markFilter.value === 'all' || (e.mark ?? 'unmarked') === markFilter.value)
-    .map((e): Row => ({
-      appId: e.game.appId,
-      name: e.game.name,
-      headerUrl: e.images.header,
-      playtimeMinutes: e.game.playtimeMinutes,
-      lastPlayedAt: e.game.lastPlayedAt?.getTime() ?? null,
-      bucket: e.bucket,
-      mark: e.mark,
-      kind: e.steam?.kind ?? null,
-      hidden: e.steam?.hidden ?? false,
-      inLibrary: e.steam?.inLibrary ?? true,
-      collections: e.steam?.collections ?? [],
-      shared: e.steam?.sharedBy != null,
-      triage: e.triage,
-    }))
+    .map((e): Row => {
+      const pending = byApp.value.get(e.game.appId)
+      return {
+        appId: e.game.appId,
+        name: e.game.name,
+        headerUrl: e.images.header,
+        playtimeMinutes: e.game.playtimeMinutes,
+        lastPlayedAt: e.game.lastPlayedAt?.getTime() ?? null,
+        bucket: e.bucket,
+        mark: e.mark,
+        kind: e.steam?.kind ?? null,
+        hidden: e.steam?.hidden ?? false,
+        inLibrary: e.steam?.inLibrary ?? true,
+        collections: e.steam?.collections ?? [],
+        shared: e.steam?.sharedBy != null,
+        triage: e.triage,
+        pendingHidden: pending?.hidden ?? null,
+        pendingAdd: pending?.add ?? [],
+        pendingRemove: pending?.remove ?? [],
+      }
+    })
     .filter((row) => shown(row) && inCollection(row)),
 )
 
 // ---- selection -----------------------------------------------------------
 // Row selection is keyed by row index, so it must be cleared whenever the rows change.
 // Explicit type: inferring it from the template is circular (the template reads selectedIds).
+interface TableRowHandle {
+  id: string
+  original: Row
+}
 interface TableHandle {
-  tableApi?: { getSelectedRowModel(): { rows: { original: Row }[] } }
+  tableApi?: {
+    getSelectedRowModel(): { rows: TableRowHandle[] }
+    /** Visible rows in display order (filtered and sorted). */
+    getRowModel(): { rows: TableRowHandle[] }
+  }
 }
 const table = useTemplateRef<TableHandle>('table')
 const rowSelection = ref<Record<string, boolean>>({})
@@ -126,6 +147,37 @@ const selectedIds = computed<number[]>(() => {
   void rowSelection.value // re-evaluate when the selection changes
   return table.value?.tableApi?.getSelectedRowModel().rows.map((r) => r.original.appId) ?? []
 })
+/** Rows the table shows after its own search filter, which `rows` doesn't include. */
+const shownCount = computed(() => {
+  void search.value // re-evaluate when the search or the rows change
+  void rows.value
+  return table.value?.tableApi?.getRowModel().rows.length ?? rows.value.length
+})
+
+/** Last row clicked without Shift: the start of a Shift+click range. */
+let anchorId: string | null = null
+
+/** A click anywhere on a row toggles it; Shift+click selects the range from the last clicked row. */
+function onRowClick(e: Event, row: TableRowHandle) {
+  const visible = table.value?.tableApi?.getRowModel().rows ?? []
+  if (e instanceof MouseEvent && e.shiftKey && anchorId !== null) {
+    const from = visible.findIndex((r) => r.id === anchorId)
+    const to = visible.findIndex((r) => r.id === row.id)
+    if (from >= 0 && to >= 0) {
+      const next = { ...rowSelection.value }
+      for (const r of visible.slice(Math.min(from, to), Math.max(from, to) + 1)) next[r.id] = true
+      rowSelection.value = next
+      window.getSelection()?.removeAllRanges()
+      return
+    }
+  }
+  // Drop deselected rows instead of storing false: TanStack counts the keys to decide
+  // whether some rows are selected, so a stale false would leave the header checkbox at "-".
+  rowSelection.value = rowSelection.value[row.id] === true
+    ? Object.fromEntries(Object.entries(rowSelection.value).filter(([id]) => id !== row.id))
+    : { ...rowSelection.value, [row.id]: true }
+  anchorId = row.id
+}
 
 async function openGame(row: Row) {
   try {
@@ -141,11 +193,154 @@ async function loadFromSteam() {
   }
 }
 
-async function markSelected(mark: Mark | null) {
-  const ids = selectedIds.value
+// ---- actions: marks and Steam edits (queued, applied on the Steam page) ----
+const writableCollections = computed(() =>
+  (view.value?.collections ?? [])
+    .filter((c) => c.writable)
+    .map((c) => c.name)
+    .sort((a, b) => a.localeCompare(b)),
+)
+const selectedRows = computed(() => rows.value.filter((r) => selectedIds.value.includes(r.appId)))
+
+/**
+ * Who an action applies to: the selection (cleared afterwards) or a single row from its menu
+ * (the selection is left alone).
+ */
+interface Target {
+  rows: readonly Row[]
+  fromSelection: boolean
+}
+
+async function queueFor(target: Target, label: string, change: (appId: number) => PendingChange) {
+  const ids = target.rows.map((r) => r.appId)
   if (ids.length === 0) return
-  rowSelection.value = {}
+  if (!(await queue(ids.map(change)))) return
+  if (target.fromSelection) rowSelection.value = {}
+  const subject = ids.length === 1 ? (target.rows[0]?.name ?? '1 game') : `${ids.length} games`
+  toast.add({
+    title: `${label}: ${subject}`,
+    description: 'Queued. Nothing changes in Steam until you apply it on the Steam page.',
+    actions: [{ label: 'Review', color: 'neutral', variant: 'outline', onClick: () => void navigateTo('/steam') }],
+  })
+}
+const addTo = (target: Target, name: string) =>
+  queueFor(target, `Add to "${name}"`, (appId) => ({ kind: 'collection', appId, collection: name, member: true }))
+
+async function markFor(target: Target, mark: Mark | null) {
+  const ids = target.rows.map((r) => r.appId)
+  if (ids.length === 0) return
+  if (target.fromSelection) rowSelection.value = {}
   await setMark(ids, mark)
+}
+const markSelected = (mark: Mark | null) => markFor({ rows: selectedRows.value, fromSelection: true }, mark)
+
+const markActions: { mark: Mark; icon: string }[] = [
+  { mark: 'keep', icon: 'i-lucide-heart' },
+  { mark: 'junk', icon: 'i-lucide-ghost' },
+  { mark: 'play-next', icon: 'i-lucide-gamepad-2' },
+  { mark: 'completed', icon: 'i-lucide-trophy' },
+]
+
+/** Whether the game is (or, with queued changes, will be) hidden / in the collection. */
+const willBeHidden = (row: Row) => row.pendingHidden ?? row.hidden
+const willBeIn = (row: Row, name: string) =>
+  !row.pendingRemove.includes(name) && (row.collections.includes(name) || row.pendingAdd.includes(name))
+
+/**
+ * Checked when all games match. Menu checkboxes have no partial state, so a mixed selection
+ * says how many match in the label instead.
+ */
+function checkState(rows: readonly Row[], label: string, test: (row: Row) => boolean) {
+  const count = rows.filter(test).length
+  const all = count === rows.length && count > 0
+  return { checked: all, label: count > 0 && !all ? `${label} (${count} of ${rows.length})` : label }
+}
+
+function steamItems(target: Target): DropdownMenuItem[][] {
+  const hidden = checkState(target.rows, 'Hidden in Steam', willBeHidden)
+  // Collections the app can change, plus new ones that are only queued so far.
+  const names = [...new Set([...writableCollections.value, ...target.rows.flatMap((r) => r.pendingAdd)])].sort((a, b) =>
+    a.localeCompare(b),
+  )
+  const collectionItems = names.map((name): DropdownMenuItem => {
+    const { checked, label } = checkState(target.rows, name, (r) => willBeIn(r, name))
+    // Clicking a full check takes the games out; anything else puts all of them in.
+    return {
+      label,
+      type: 'checkbox',
+      checked,
+      onSelect: () =>
+        checked
+          ? queueFor(target, `Remove from "${name}"`, (appId) => ({ kind: 'collection', appId, collection: name, member: false }))
+          : addTo(target, name),
+    }
+  })
+  return [
+    [
+      {
+        label: hidden.label,
+        type: 'checkbox',
+        checked: hidden.checked,
+        onSelect: () =>
+          hidden.checked
+            ? queueFor(target, 'Unhide in Steam', (appId) => ({ kind: 'hidden', appId, hidden: false }))
+            : queueFor(target, 'Hide in Steam', (appId) => ({ kind: 'hidden', appId, hidden: true })),
+      },
+      {
+        label: 'Collections',
+        icon: 'i-lucide-folder',
+        // An empty group still renders as a gap, so it's left out when Steam has no collections (or wasn't read).
+        children: [
+          collectionItems,
+          [{ label: 'New collection…', icon: 'i-lucide-plus', onSelect: () => { openNewCollection(target) } }],
+        ].filter((group) => group.length > 0),
+      },
+    ],
+  ]
+}
+
+const steamMenu = computed(() => steamItems({ rows: selectedRows.value, fromSelection: true }))
+
+/** Everything for one game, opened by right-clicking its row. */
+function rowItems(row: Row): DropdownMenuItem[][] {
+  const target: Target = { rows: [row], fromSelection: false }
+  return [
+    [{ label: 'Open in Steam', icon: 'i-lucide-external-link', onSelect: () => openGame(row) }],
+    [
+      {
+        label: 'Mark as',
+        icon: 'i-lucide-tag',
+        children: [
+          markActions.map(({ mark, icon }) => ({
+            label: markBadge[mark].label,
+            icon,
+            color: markBadge[mark].color,
+            type: 'checkbox' as const,
+            checked: row.mark === mark,
+            onSelect: () => markFor(target, mark),
+          })),
+          [{ label: 'Clear mark', icon: 'i-lucide-eraser', disabled: row.mark === null, onSelect: () => markFor(target, null) }],
+        ],
+      },
+    ],
+    ...steamItems(target),
+  ]
+}
+
+const contextItems = ref<DropdownMenuItem[][]>([])
+function onRowContextmenu(_e: Event, row: TableRowHandle) {
+  contextItems.value = rowItems(row.original)
+}
+
+const newCollection = reactive({ open: false, name: '', target: { rows: [], fromSelection: false } as Target })
+function openNewCollection(target: Target) {
+  Object.assign(newCollection, { open: true, name: '', target })
+}
+async function addToNewCollection() {
+  const name = newCollection.name.trim()
+  if (name === '') return
+  newCollection.open = false
+  await addTo(newCollection.target, name)
 }
 
 // ---- columns -------------------------------------------------------------
@@ -179,14 +374,28 @@ function steamBadges(row: Row) {
   if (row.shared) badges.push(h(UBadge, { color: 'info', variant: 'subtle', size: 'sm', icon: 'i-lucide-users' }, () => 'Family shared'))
   if (row.hidden) badges.push(h(UBadge, { color: 'neutral', variant: 'subtle', size: 'sm', icon: 'i-lucide-eye-off' }, () => 'Hidden'))
   if (!row.inLibrary) badges.push(h(UBadge, { color: 'warning', variant: 'subtle', size: 'sm' }, () => 'Not in library'))
+  if (row.pendingHidden !== null) {
+    const label = row.pendingHidden ? 'Will hide' : 'Will unhide'
+    badges.push(h(UBadge, { color: 'primary', variant: 'outline', size: 'sm', icon: 'i-lucide-clock' }, () => label))
+  }
   return h('div', { class: 'flex flex-wrap gap-1' }, badges)
 }
 
+/** Collections in Steam, with queued additions (outlined, +) and removals (struck through). */
 function collectionBadges(row: Row) {
-  const visible = row.collections.slice(0, 3)
-  const more = row.collections.length - visible.length
+  const all = [
+    ...row.collections.map((name) => ({ name, state: row.pendingRemove.includes(name) ? 'remove' : 'in' })),
+    ...row.pendingAdd.filter((name) => !row.collections.includes(name)).map((name) => ({ name, state: 'add' })),
+  ]
+  const visible = all.slice(0, 3)
+  const more = all.length - visible.length
+  const badge = ({ name, state }: { name: string; state: string }) => {
+    if (state === 'add') return h(UBadge, { color: 'primary', variant: 'outline', size: 'sm', icon: 'i-lucide-plus' }, () => name)
+    if (state === 'remove') return h(UBadge, { color: 'neutral', variant: 'outline', size: 'sm', class: 'line-through' }, () => name)
+    return h(UBadge, { color: 'primary', variant: 'soft', size: 'sm' }, () => name)
+  }
   return h('div', { class: 'flex flex-wrap gap-1' }, [
-    ...visible.map((name) => h(UBadge, { color: 'primary', variant: 'soft', size: 'sm' }, () => name)),
+    ...visible.map(badge),
     ...(more > 0 ? [h(UBadge, { color: 'neutral', variant: 'soft', size: 'sm' }, () => `+${more}`)] : []),
   ])
 }
@@ -272,21 +481,6 @@ const columns: TableColumn<Row>[] = [
       return mark === null ? '' : h(UBadge, { color: markBadge[mark].color, variant: 'subtle' }, () => markBadge[mark].label)
     },
   },
-  {
-    id: 'actions',
-    header: '',
-    meta: { class: { td: 'text-right' } },
-    cell: ({ row }) =>
-      h(UTooltip, { text: 'Open in Steam' }, () =>
-        h(UButton, {
-          color: 'neutral',
-          variant: 'ghost',
-          icon: 'i-lucide-external-link',
-          'aria-label': `Open ${row.original.name} in Steam`,
-          onClick: () => openGame(row.original),
-        }),
-      ),
-  },
 ]
 const sorting = ref([{ id: 'playtimeMinutes', desc: true }])
 
@@ -347,7 +541,7 @@ const steamReadAgo = computed(() => ago(view.value?.steamReadAt))
           Refresh
         </UButton>
         <span class="text-muted">{{ steamReadAgo ? `Steam read ${steamReadAgo}` : 'Steam not read yet' }}</span>
-        <UTooltip text="Reads hidden status, collections and app types from the Steam client (needs debug mode, see Sync to Steam). Changes nothing.">
+        <UTooltip text="Reads hidden status, collections and app types from the Steam client (needs debug mode, see the Steam page). Changes nothing.">
           <UButton size="sm" variant="outline" color="neutral" icon="i-lucide-folder-sync" :loading="readingSteam" @click="loadFromSteam">
             Read from Steam
           </UButton>
@@ -361,7 +555,7 @@ const steamReadAgo = computed(() => ago(view.value?.steamReadAt))
         <USelect v-model="markFilter" :items="markItems" class="w-36" />
         <USelect v-model="showFilter" :items="showItems" class="w-52" />
         <USelect v-if="view.steamReadAt" v-model="collectionFilter" :items="collectionItems" class="w-44" />
-        <span class="text-sm text-muted">{{ rows.length }} shown</span>
+        <span class="text-sm text-muted">{{ shownCount }} shown · right-click a game for more</span>
         <div v-if="selectedIds.length > 0" class="ml-auto flex items-center gap-2">
           <span class="text-sm">{{ selectedIds.length }} selected</span>
           <UButton size="sm" color="success" variant="soft" icon="i-lucide-heart" @click="markSelected('keep')">Keep</UButton>
@@ -369,20 +563,42 @@ const steamReadAgo = computed(() => ago(view.value?.steamReadAt))
           <UButton size="sm" color="info" variant="soft" icon="i-lucide-gamepad-2" @click="markSelected('play-next')">Play next</UButton>
           <UButton size="sm" color="warning" variant="soft" icon="i-lucide-trophy" @click="markSelected('completed')">Completed</UButton>
           <UButton size="sm" color="neutral" variant="ghost" icon="i-lucide-eraser" @click="markSelected(null)">Clear</UButton>
+          <UDropdownMenu :items="steamMenu">
+            <UButton size="sm" color="neutral" variant="outline" icon="i-lucide-folder-sync" trailing-icon="i-lucide-chevron-down">
+              Steam
+            </UButton>
+          </UDropdownMenu>
         </div>
       </div>
 
-      <UTable
-        ref="table"
-        v-model:row-selection="rowSelection"
-        v-model:sorting="sorting"
-        v-model:global-filter="search"
-        :data="rows"
-        :columns="columns"
-        :loading="loading"
-        sticky
-        class="min-h-0 flex-1"
-      />
+      <!-- Right-click on a row opens its menu (rowItems). Bind @contextmenu, not :on-contextmenu: the prop form replaces
+           UContextMenu's own handler instead of merging with it, and the browser menu shows instead. -->
+      <UContextMenu :items="contextItems">
+        <UTable
+          ref="table"
+          v-model:row-selection="rowSelection"
+          v-model:sorting="sorting"
+          v-model:global-filter="search"
+          :data="rows"
+          :columns="columns"
+          :loading="loading"
+          sticky
+          class="min-h-0 flex-1"
+          @select="onRowClick"
+          @contextmenu="onRowContextmenu"
+        />
+      </UContextMenu>
     </template>
+
+    <UModal v-model:open="newCollection.open" title="New collection" description="It's created in Steam when you apply the pending changes.">
+      <template #body>
+        <form class="flex gap-2" @submit.prevent="addToNewCollection">
+          <UInput v-model="newCollection.name" placeholder="Collection name" :maxlength="100" autofocus class="flex-1" />
+          <UButton type="submit" :disabled="newCollection.name.trim() === ''">
+            Add {{ newCollection.target.rows.length }} game{{ newCollection.target.rows.length === 1 ? '' : 's' }}
+          </UButton>
+        </form>
+      </template>
+    </UModal>
   </div>
 </template>

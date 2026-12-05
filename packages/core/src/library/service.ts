@@ -8,7 +8,15 @@ import {
   type SteamId64,
 } from '../domain/game.ts'
 import type { Mark } from '../domain/mark.ts'
-import { appKind, isShownCollection, type AppKind, type ClientApp, type ClientSnapshot } from '../domain/steam-client.ts'
+import {
+  appKind,
+  findWritableCollection,
+  isShownCollection,
+  type AppKind,
+  type ClientApp,
+  type ClientSnapshot,
+  type SteamClientState,
+} from '../domain/steam-client.ts'
 import { parseProfileInput } from '../domain/profile-input.ts'
 import { systemClock, type Clock, type KeyValueStorage, type SteamClientBridge, type SteamWebApi } from '../ports.ts'
 import { LibraryRepository, type LibrarySnapshot } from './repository.ts'
@@ -71,14 +79,25 @@ export interface LibraryView {
   /** When the Steam client was last read; null if never. */
   readonly steamReadAt: Date | null
   readonly entries: readonly LibraryEntry[]
+  /** The collections entries can show, from the client snapshot; empty before the first read. */
+  readonly collections: readonly CollectionInfo[]
   /** Counts over the triage entries only. */
   readonly summary: LibrarySummary
+}
+
+export interface CollectionInfo {
+  readonly name: string
+  /** A static user collection the app can add games to and remove them from. */
+  readonly writable: boolean
+  readonly size: number
 }
 
 export interface ReadFromSteamResult {
   readonly apps: number
   readonly hidden: number
   readonly collections: number
+  /** What was read and stored. */
+  readonly state: SteamClientState
 }
 
 export class NoSteamClientError extends Error {
@@ -144,7 +163,7 @@ export function createLibraryService({ api, storage, clock = systemClock, bridge
       const owned = (await repo.getSnapshot())?.games.map((g) => g.appId) ?? []
       const state = await bridge.readState(owned)
       await repo.saveClientSnapshot({ ...state, readAt: clock.now() })
-      return { apps: state.apps.length, hidden: state.hidden.length, collections: state.collections.length }
+      return { apps: state.apps.length, hidden: state.hidden.length, collections: state.collections.length, state }
     },
 
     /** The stored library joined with local marks and the last Steam client read; null until the first refresh. */
@@ -175,6 +194,11 @@ export function createLibraryService({ api, storage, clock = systemClock, bridge
         fetchedAt: snapshot.fetchedAt,
         steamReadAt: client?.readAt ?? null,
         entries,
+        collections: (client?.collections ?? []).filter(isShownCollection).map((c) => ({
+          name: c.name,
+          writable: findWritableCollection([c], c.name) !== undefined,
+          size: c.appIds.length,
+        })),
         summary: summarize(entries.filter((e) => e.triage)),
       }
     },

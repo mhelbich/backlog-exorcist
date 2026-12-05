@@ -95,6 +95,7 @@ describe('tauri adapters', () => {
       steam_client_state: () => ({ hidden: [400], collections: [], apps: [] }),
       steam_client_set_hidden: () => null,
       steam_client_add_to_collection: () => null,
+      steam_client_remove_from_collection: () => null,
     })
     const bridge = createTauriSteamClientBridge(invoke)
 
@@ -103,9 +104,11 @@ describe('tauri adapters', () => {
     expect(calls[1]).toEqual({ command: 'steam_client_state', args: { extraAppIds: [4731550] } })
     await expect(bridge.setHidden([400, 220], true)).resolves.toBeUndefined()
     await expect(bridge.addToCollection('Play next', [400])).resolves.toBeUndefined()
+    await expect(bridge.removeFromCollection('Coop', [220])).resolves.toBeUndefined()
     expect(calls.slice(2)).toEqual([
       { command: 'steam_client_set_hidden', args: { appIds: [400, 220], hidden: true } },
       { command: 'steam_client_add_to_collection', args: { name: 'Play next', appIds: [400] } },
+      { command: 'steam_client_remove_from_collection', args: { name: 'Coop', appIds: [220] } },
     ])
   })
 })

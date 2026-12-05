@@ -1,9 +1,16 @@
 <script setup lang="ts">
-const links = [
+const { pending } = usePendingChanges()
+const links = computed(() => [
   { label: 'Library', icon: 'i-lucide-library', to: '/' },
-  { label: 'Sync to Steam', icon: 'i-lucide-folder-sync', to: '/steam' },
+  {
+    label: 'Steam',
+    icon: 'i-lucide-folder-sync',
+    to: '/steam',
+    // The number of queued changes, so they aren't forgotten.
+    ...(pending.value.length > 0 ? { badge: { label: String(pending.value.length), color: 'primary' as const } } : {}),
+  },
   { label: 'Settings', icon: 'i-lucide-settings', to: '/settings' },
-]
+])
 </script>
 
 <template>

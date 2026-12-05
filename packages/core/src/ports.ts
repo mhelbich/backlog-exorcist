@@ -37,8 +37,9 @@ export interface SteamWebApi {
 }
 
 /**
- * The running Steam client, reached through its devtools (ADR 0004). Writes are additive and
- * reversible: hide/unhide and adding apps to collections. Nothing here removes games from the account.
+ * The running Steam client, reached through its devtools (ADR 0004). Writes are reversible:
+ * hide/unhide, adding apps to collections and taking them out again. Nothing here removes games
+ * from the account (ADR 0005).
  */
 export interface SteamClientBridge {
   status(): Promise<SteamClientStatus>
@@ -50,6 +51,8 @@ export interface SteamClientBridge {
   setHidden(appIds: readonly number[], hidden: boolean): Promise<void>
   /** Adds apps to the static user collection with this name, creating it if there's none. */
   addToCollection(name: string, appIds: readonly number[]): Promise<void>
+  /** Takes apps out of the static user collection with this name; does nothing if there's none. */
+  removeFromCollection(name: string, appIds: readonly number[]): Promise<void>
 }
 
 export const systemClock: Clock = { now: () => new Date() }

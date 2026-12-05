@@ -1,18 +1,24 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import {
+  APP_TYPE,
   changeCount,
+  changesFromMarks,
   createLibraryService,
   createSteamSyncService,
   createSteamWebApi,
   DEFAULT_SYNC_RULES,
   InvalidSyncRuleError,
+  mergeChanges,
   NoProfileError,
+  parsePendingChanges,
   parseSyncRules,
-  planSync,
-  type SyncRules,
+  planChanges,
+  withoutChanges,
+  type ClientApp,
   type LibraryService,
+  type PendingChange,
   type SteamClientCollection,
-  type SteamClientState,
+  type SyncRules,
 } from '../src/index.ts'
 import { FakeHttpClient, FakeSteamClientBridge, MemoryStorage } from '../src/testing/fakes.ts'
 import { ownedGamesResponse, TEST_KEY, TEST_STEAM_ID } from './fixtures/steam.ts'
@@ -26,7 +32,31 @@ function collection(partial: Partial<SteamClientCollection> & Pick<SteamClientCo
   return { id: `uc-${partial.name}`, dynamic: false, editable: true, appIds: [], ...partial }
 }
 
-describe('steam sync', () => {
+function app(appId: number, name: string): ClientApp {
+  return {
+    appId,
+    name,
+    appType: APP_TYPE.game,
+    parentAppId: null,
+    inLibrary: true,
+    playtimeMinutes: 0,
+    lastPlayedAt: null,
+    purchasedAt: null,
+    reviewPercent: null,
+    sizeOnDisk: null,
+    ownerAccountId: null,
+  }
+}
+
+const hide = (appId: number, hidden = true): PendingChange => ({ kind: 'hidden', appId, hidden })
+const member = (appId: number, name: string, isMember = true): PendingChange => ({
+  kind: 'collection',
+  appId,
+  collection: name,
+  member: isMember,
+})
+
+describe('pending changes', () => {
   let library: LibraryService
   let bridge: FakeSteamClientBridge
   let storage: MemoryStorage
@@ -35,71 +65,62 @@ describe('steam sync', () => {
     const http = new FakeHttpClient().on((url) =>
       url.pathname === '/IPlayerService/GetOwnedGames/v1/' ? { status: 200, body: ownedGamesResponse } : undefined,
     )
+    bridge = new FakeSteamClientBridge()
+    bridge.apps = [app(WARFRAME, 'Warframe'), app(ORI, 'Ori and the Will of the Wisps'), app(PORTAL, 'Portal')]
     library = createLibraryService({
       api: createSteamWebApi({ http, apiKey: () => Promise.resolve(TEST_KEY) }),
       storage: new MemoryStorage(),
+      bridge,
     })
     await library.connectProfile(TEST_STEAM_ID)
     await library.refresh()
-    bridge = new FakeSteamClientBridge()
     storage = new MemoryStorage()
   })
 
-  async function plan(state: Pick<SteamClientState, 'hidden' | 'collections'>, rules?: SyncRules) {
-    const view = await library.getLibrary()
-    return planSync(view?.entries ?? [], state, rules)
-  }
-
-  describe('planSync', () => {
-    it('hides junk, unhides and collects play next, collects completed', async () => {
-      await library.setMark([ORI, NAMELESS], 'junk')
-      await library.setMark([PORTAL], 'play-next')
-      await library.setMark([WARFRAME], 'completed')
-
-      const result = await plan({ hidden: [PORTAL], collections: [] })
-
-      expect(result.hide.map((g) => g.appId)).toEqual([ORI, NAMELESS])
-      expect(result.unhide).toEqual([{ appId: PORTAL, name: 'Portal' }])
-      expect(result.collections).toEqual([
-        { name: 'Play next', existingId: null, add: [{ appId: PORTAL, name: 'Portal' }] },
-        { name: 'Completed', existingId: null, add: [{ appId: WARFRAME, name: 'Warframe' }] },
-      ])
-      expect(changeCount(result)).toBe(5)
+  describe('the queue', () => {
+    it('keeps the last edit per app and visibility or collection', () => {
+      const queue = mergeChanges([hide(ORI), member(PORTAL, 'Coop')], [hide(ORI, false), member(PORTAL, 'Solo')])
+      expect(queue).toEqual([member(PORTAL, 'Coop'), hide(ORI, false), member(PORTAL, 'Solo')])
     })
 
-    it('skips what Steam already has, and leaves keep and unmarked games alone', async () => {
-      await library.setMark([ORI], 'junk')
-      await library.setMark([PORTAL], 'play-next')
-      await library.setMark([WARFRAME], 'keep')
-
-      const result = await plan({
-        hidden: [ORI, NAMELESS, WARFRAME],
-        collections: [collection({ name: 'Play next', appIds: [PORTAL] })],
-      })
-
-      expect(changeCount(result)).toBe(0)
-      expect(result.skipped).toEqual([])
+    it('removes only exactly the given changes', () => {
+      const queue = [hide(ORI, false), member(PORTAL, 'Coop')]
+      // hide(ORI) was edited to an unhide in the meantime, so it stays.
+      expect(withoutChanges(queue, [hide(ORI), member(PORTAL, 'Coop')])).toEqual([hide(ORI, false)])
     })
 
-    it('adds to an existing static collection, but never to a dynamic or system one', async () => {
-      await library.setMark([PORTAL], 'play-next')
-      await library.setMark([WARFRAME], 'completed')
-
-      const result = await plan({
-        hidden: [],
-        collections: [
-          collection({ name: 'Play next', id: 'uc-abc', appIds: [ORI] }),
-          collection({ name: 'Completed', dynamic: true }),
-        ],
-      })
-
-      expect(result.collections).toEqual([{ name: 'Play next', existingId: 'uc-abc', add: [{ appId: PORTAL, name: 'Portal' }] }])
-      expect(result.skipped).toEqual([expect.stringContaining('"Completed"')])
+    it('drops broken stored entries one by one', () => {
+      expect(
+        parsePendingChanges([
+          hide(ORI),
+          { kind: 'hidden', appId: 'x', hidden: true },
+          { kind: 'collection', appId: PORTAL, collection: '  Coop ', member: true },
+          { kind: 'collection', appId: PORTAL, collection: 'a\nb', member: true },
+          { kind: 'explode' },
+          null,
+        ]),
+      ).toEqual([hide(ORI), member(PORTAL, 'Coop')])
+      expect(parsePendingChanges({})).toEqual([])
     })
   })
 
-  describe('rules', () => {
-    it('follow the user: keep into an existing collection, completed hidden, play next left alone', async () => {
+  describe('changesFromMarks', () => {
+    it('follows the default rules: junk hidden, play next unhidden and collected, completed collected', async () => {
+      await library.setMark([ORI], 'junk')
+      await library.setMark([PORTAL], 'play-next')
+      await library.setMark([WARFRAME], 'completed')
+      await library.setMark([NAMELESS], 'keep')
+
+      const view = await library.getLibrary()
+      expect(changesFromMarks(view?.entries ?? [])).toEqual([
+        hide(ORI),
+        hide(PORTAL, false),
+        member(PORTAL, 'Play next'),
+        member(WARFRAME, 'Completed'),
+      ])
+    })
+
+    it('follows the user: keep into a collection, completed hidden, play next left alone', async () => {
       await library.setMark([WARFRAME], 'keep')
       await library.setMark([ORI], 'completed')
       await library.setMark([PORTAL], 'play-next')
@@ -110,27 +131,143 @@ describe('steam sync', () => {
         'play-next': { visibility: 'unchanged', collection: null },
       }
 
-      const result = await plan({ hidden: [PORTAL], collections: [collection({ name: 'Games', id: 'uc-games' })] }, rules)
+      const view = await library.getLibrary()
+      expect(changesFromMarks(view?.entries ?? [], rules)).toEqual([member(WARFRAME, 'Games'), hide(ORI)])
+    })
+  })
 
-      expect(result.hide).toEqual([{ appId: ORI, name: 'Ori and the Will of the Wisps' }])
-      expect(result.unhide).toEqual([])
-      expect(result.collections).toEqual([{ name: 'Games', existingId: 'uc-games', add: [{ appId: WARFRAME, name: 'Warframe' }] }])
+  describe('planChanges', () => {
+    it('sorts the queue into writes, changes Steam already has and changes it cannot take', () => {
+      const queue = [
+        hide(ORI),
+        hide(PORTAL, false),
+        hide(WARFRAME),
+        member(WARFRAME, 'Coop'),
+        member(PORTAL, 'Coop', false),
+        member(ORI, 'Coop', false),
+        member(ORI, 'New one'),
+        member(ORI, 'Gone', false),
+        member(PORTAL, 'Recent'),
+        member(WARFRAME, 'Recent', false),
+      ]
+      const plan = planChanges(
+        queue,
+        {
+          hidden: [PORTAL, WARFRAME],
+          collections: [
+            collection({ name: 'Coop', id: 'uc-coop', appIds: [PORTAL] }),
+            collection({ name: 'Recent', dynamic: true, appIds: [WARFRAME] }),
+          ],
+        },
+        (id) => `#${id}`,
+      )
+
+      expect(plan.hide).toEqual([{ appId: ORI, name: `#${ORI}` }])
+      expect(plan.unhide).toEqual([{ appId: PORTAL, name: `#${PORTAL}` }])
+      expect(plan.collections).toEqual([
+        { name: 'Coop', existingId: 'uc-coop', add: [{ appId: WARFRAME, name: `#${WARFRAME}` }], remove: [{ appId: PORTAL, name: `#${PORTAL}` }] },
+        { name: 'New one', existingId: null, add: [{ appId: ORI, name: `#${ORI}` }], remove: [] },
+      ])
+      expect(plan.done).toEqual([hide(WARFRAME), member(ORI, 'Coop', false), member(ORI, 'Gone', false)])
+      expect(plan.skipped.map((s) => s.change)).toEqual([member(PORTAL, 'Recent'), member(WARFRAME, 'Recent', false)])
+      expect(plan.skipped[0]?.reason).toContain('"Recent"')
+      expect(changeCount(plan)).toBe(5)
+    })
+  })
+
+  describe('service', () => {
+    it('queues edits, dropping what the stored snapshot already shows', async () => {
+      bridge.hidden.add(ORI)
+      bridge.collections = [collection({ name: 'Coop', appIds: [PORTAL] })]
+      await library.readFromSteam()
+      const sync = createSteamSyncService({ bridge, library, storage })
+
+      const queue = await sync.queue([hide(ORI), hide(PORTAL), member(PORTAL, 'Coop'), member(WARFRAME, '  Coop  ')])
+
+      expect(queue).toEqual([hide(PORTAL), member(WARFRAME, 'Coop')])
+      await expect(sync.pending()).resolves.toEqual(queue)
+      // Undoing a queued edit removes it, because Steam already looks like that.
+      await expect(sync.queue([hide(PORTAL, false)])).resolves.toEqual([member(WARFRAME, 'Coop')])
+      await expect(sync.queue([member(ORI, 'a\nb')])).rejects.toBeInstanceOf(InvalidSyncRuleError)
+      // Nothing was written to Steam.
+      expect(bridge.calls).toEqual(['readState'])
     })
 
-    it('merge marks that share a collection', async () => {
-      await library.setMark([WARFRAME], 'keep')
-      await library.setMark([ORI], 'completed')
-      const rules: SyncRules = {
-        ...DEFAULT_SYNC_RULES,
-        keep: { visibility: 'unchanged', collection: 'Mine' },
-        completed: { visibility: 'unchanged', collection: 'Mine' },
-      }
+    it('previews against fresh state, applies exactly the plan and empties the queue', async () => {
+      bridge.hidden.add(PORTAL)
+      bridge.collections = [collection({ name: 'Coop', appIds: [PORTAL] })]
+      const sync = createSteamSyncService({ bridge, library, storage })
+      await sync.queue([hide(ORI), hide(PORTAL, false), member(WARFRAME, 'Coop'), member(PORTAL, 'Coop', false), member(ORI, 'Junk pile')])
 
-      const result = await plan({ hidden: [], collections: [] }, rules)
+      const { plan, changes } = await sync.preview()
+      expect(changes).toBe(5)
+      expect(plan.hide).toEqual([{ appId: ORI, name: 'Ori and the Will of the Wisps' }])
+      // The preview only reads.
+      expect(bridge.calls).toEqual(['readState'])
 
-      expect(result.collections).toEqual([{ name: 'Mine', existingId: null, add: [{ appId: WARFRAME, name: 'Warframe' }, { appId: ORI, name: 'Ori and the Will of the Wisps' }] }])
+      await expect(sync.apply(plan)).resolves.toEqual({ applied: 5, failures: [] })
+      expect(bridge.calls.slice(1)).toEqual([
+        `setHidden(${ORI}, true)`,
+        `setHidden(${PORTAL}, false)`,
+        `addToCollection(Coop, ${WARFRAME})`,
+        `removeFromCollection(Coop, ${PORTAL})`,
+        `addToCollection(Junk pile, ${ORI})`,
+        'readState',
+      ])
+      expect([...bridge.hidden]).toEqual([ORI])
+      await expect(sync.pending()).resolves.toEqual([])
+      // The library shows the state read back.
+      const view = await library.getLibrary()
+      expect(view?.entries.find((e) => e.game.appId === WARFRAME)?.steam?.collections).toEqual(['Coop'])
+      expect((await sync.preview()).changes).toBe(0)
     })
 
+    it('keeps failed and skipped changes queued, and drops the ones Steam already had', async () => {
+      bridge.ignore.add(PORTAL)
+      bridge.hidden.add(WARFRAME)
+      bridge.collections = [collection({ name: 'Recent', dynamic: true })]
+      const sync = createSteamSyncService({ bridge, library, storage })
+      // Queued before the snapshot knew WARFRAME was hidden.
+      await sync.queue([hide(ORI), hide(PORTAL), hide(WARFRAME), member(ORI, 'Recent')])
+
+      const result = await sync.apply((await sync.preview()).plan)
+
+      expect(result.applied).toBe(1)
+      expect(result.failures).toEqual([{ game: { appId: PORTAL, name: 'Portal' }, change: hide(PORTAL) }])
+      await expect(sync.pending()).resolves.toEqual([hide(PORTAL), member(ORI, 'Recent')])
+    })
+
+    it('discards single changes or the whole queue', async () => {
+      const sync = createSteamSyncService({ bridge, library, storage })
+      await sync.queue([hide(ORI), hide(PORTAL)])
+      await expect(sync.discard([hide(ORI)])).resolves.toEqual([hide(PORTAL)])
+      await sync.clearPending()
+      await expect(sync.pending()).resolves.toEqual([])
+    })
+
+    it('queues what the mark rules ask for, once', async () => {
+      await library.setMark([ORI], 'junk')
+      await library.setMark([PORTAL], 'play-next')
+      bridge.hidden.add(PORTAL)
+      await library.readFromSteam()
+      const sync = createSteamSyncService({ bridge, library, storage })
+
+      const first = await sync.queueFromMarks()
+      expect(first).toEqual({ pending: [hide(ORI), hide(PORTAL, false), member(PORTAL, 'Play next')], added: 3 })
+      await expect(sync.queueFromMarks()).resolves.toMatchObject({ added: 0 })
+    })
+
+    it('needs a loaded library before it can preview', async () => {
+      const sync = createSteamSyncService({
+        bridge,
+        library: { getLibrary: () => Promise.resolve(null), readFromSteam: () => library.readFromSteam() },
+        storage,
+      })
+      await expect(sync.preview()).rejects.toBeInstanceOf(NoProfileError)
+    })
+  })
+
+  describe('rules', () => {
     it('are stored, validated and reset by the service', async () => {
       const sync = createSteamSyncService({ bridge, library, storage })
       await expect(sync.getRules()).resolves.toEqual(DEFAULT_SYNC_RULES)
@@ -140,7 +277,7 @@ describe('steam sync', () => {
       await expect(sync.getRules()).resolves.toEqual(saved)
 
       await library.setMark([WARFRAME], 'keep')
-      expect((await sync.preview()).plan.collections.map((c) => c.name)).toEqual(['Keepers'])
+      expect((await sync.queueFromMarks()).pending).toEqual([member(WARFRAME, 'Keepers')])
 
       await expect(sync.saveRules({ ...DEFAULT_SYNC_RULES, keep: { visibility: 'unchanged', collection: 'a\nb' } })).rejects.toBeInstanceOf(InvalidSyncRuleError)
       await expect(sync.saveRules({ ...DEFAULT_SYNC_RULES, keep: { visibility: 'unchanged', collection: 'x'.repeat(101) } })).rejects.toBeInstanceOf(InvalidSyncRuleError)
@@ -154,49 +291,6 @@ describe('steam sync', () => {
       expect(rules.junk).toEqual(DEFAULT_SYNC_RULES.junk)
       expect(rules.completed).toEqual(DEFAULT_SYNC_RULES.completed)
       expect(parseSyncRules(null)).toEqual(DEFAULT_SYNC_RULES)
-    })
-  })
-
-  describe('service', () => {
-    it('previews against the client state and applies exactly the plan', async () => {
-      await library.setMark([ORI], 'junk')
-      await library.setMark([PORTAL], 'play-next')
-      bridge.hidden.add(PORTAL)
-      const sync = createSteamSyncService({ bridge, library, storage })
-
-      const { plan: previewed, changes } = await sync.preview()
-      expect(changes).toBe(3)
-      // The preview only reads.
-      expect(bridge.calls).toEqual(['readState'])
-
-      const result = await sync.apply(previewed)
-      expect(result).toEqual({ applied: 3, failures: [] })
-      expect(bridge.calls.slice(1)).toEqual([
-        `setHidden(${ORI}, true)`,
-        `setHidden(${PORTAL}, false)`,
-        `addToCollection(Play next, ${PORTAL})`,
-        'readState',
-      ])
-      expect([...bridge.hidden]).toEqual([ORI])
-
-      // Applying again changes nothing.
-      expect((await sync.preview()).changes).toBe(0)
-    })
-
-    it('reports changes Steam silently dropped', async () => {
-      await library.setMark([ORI, PORTAL], 'junk')
-      bridge.ignore.add(PORTAL)
-      const sync = createSteamSyncService({ bridge, library, storage })
-
-      const result = await sync.apply((await sync.preview()).plan)
-
-      expect(result.applied).toBe(1)
-      expect(result.failures).toEqual([{ game: { appId: PORTAL, name: 'Portal' }, change: 'hide' }])
-    })
-
-    it('needs a loaded library before it can preview', async () => {
-      const sync = createSteamSyncService({ bridge, library: { getLibrary: () => Promise.resolve(null) }, storage })
-      await expect(sync.preview()).rejects.toBeInstanceOf(NoProfileError)
     })
   })
 })
