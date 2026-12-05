@@ -1,6 +1,6 @@
 import { createLibraryService, createSteamWebApi, type HttpResponse } from '@backlog-exorcist/core'
 import { describe, expect, it } from 'vitest'
-import { createTauriApiKeyStore, createTauriSteamHttpClient, createTauriStorage, type Invoke } from '../src/tauri/index.ts'
+import { createTauriApiKeyStore, createTauriSteamHttpClient, createTauriStorage, openInSteam, type Invoke } from '../src/tauri/index.ts'
 
 function fakeInvoke(handlers: Record<string, (args: Record<string, unknown>) => unknown>) {
   const calls: { command: string; args: Record<string, unknown> }[] = []
@@ -71,5 +71,14 @@ describe('tauri adapters', () => {
     await keys.remove()
     await expect(keys.has()).resolves.toBe(false)
     expect(Object.keys(keys)).not.toContain('get')
+  })
+
+  it('opens games in Steam by numeric app ID only', async () => {
+    const { invoke, calls } = fakeInvoke({ open_in_steam: () => null })
+    await openInSteam(230410, invoke)
+    expect(calls).toEqual([{ command: 'open_in_steam', args: { appId: 230410 } }])
+    await expect(openInSteam(0, invoke)).rejects.toThrow('Not a Steam app ID')
+    await expect(openInSteam(1.5, invoke)).rejects.toThrow('Not a Steam app ID')
+    expect(calls).toHaveLength(1)
   })
 })

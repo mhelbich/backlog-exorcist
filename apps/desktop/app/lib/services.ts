@@ -2,6 +2,7 @@ import {
   createTauriApiKeyStore,
   createTauriSteamHttpClient,
   createTauriStorage,
+  openInSteam,
 } from '@backlog-exorcist/adapters/tauri'
 import { createLibraryService, createSteamWebApi, SteamApiError } from '@backlog-exorcist/core'
 import { isTauri } from '@tauri-apps/api/core'
@@ -16,6 +17,9 @@ export const library = createLibraryService({
 })
 
 export const apiKeyStore = createTauriApiKeyStore()
+
+/** Opens the game's page in the Steam client (steam:// URL built on the Rust side). */
+export const openGameInSteam = (appId: number) => openInSteam(appId)
 
 /** Rust commands reject with plain strings; core throws Errors. */
 export function errorMessage(error: unknown): string {

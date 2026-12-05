@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { gameImages, type Mark, type PlaytimeBucket } from '@backlog-exorcist/core'
 import type { TableColumn } from '@nuxt/ui'
-import { inDesktopApp } from '~/lib/services'
+import { errorMessage, inDesktopApp, openGameInSteam } from '~/lib/services'
 
 interface Row {
   appId: number
@@ -15,6 +15,8 @@ interface Row {
 const UButton = resolveComponent('UButton')
 const UCheckbox = resolveComponent('UCheckbox')
 const UBadge = resolveComponent('UBadge')
+const UTooltip = resolveComponent('UTooltip')
+const toast = useToast()
 
 const { view, steamId, loading, refreshing, error, load, refresh, setMark } = useLibrary()
 onMounted(load)
@@ -67,6 +69,14 @@ const selectedIds = computed<number[]>(() => {
   void rowSelection.value // re-evaluate when the selection changes
   return table.value?.tableApi?.getSelectedRowModel().rows.map((r) => r.original.appId) ?? []
 })
+
+async function openGame(row: Row) {
+  try {
+    await openGameInSteam(row.appId)
+  } catch (e) {
+    toast.add({ title: `Could not open ${row.name} in Steam`, description: errorMessage(e), color: 'error' })
+  }
+}
 
 async function markSelected(mark: Mark | null) {
   const ids = selectedIds.value
@@ -155,6 +165,21 @@ const columns: TableColumn<Row>[] = [
       const mark = row.original.mark
       return mark === null ? '' : h(UBadge, { color: markBadge[mark].color, variant: 'subtle' }, () => markBadge[mark].label)
     },
+  },
+  {
+    id: 'actions',
+    header: '',
+    meta: { class: { td: 'text-right' } },
+    cell: ({ row }) =>
+      h(UTooltip, { text: 'Open in Steam' }, () =>
+        h(UButton, {
+          color: 'neutral',
+          variant: 'ghost',
+          icon: 'i-lucide-external-link',
+          'aria-label': `Open ${row.original.name} in Steam`,
+          onClick: () => openGame(row.original),
+        }),
+      ),
   },
 ]
 const sorting = ref([{ id: 'playtimeMinutes', desc: true }])

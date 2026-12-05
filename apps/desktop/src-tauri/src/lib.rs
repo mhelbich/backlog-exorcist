@@ -1,7 +1,9 @@
 //! Thin Rust side (ADR 0001): file storage (ADR 0011), the API key in the OS keychain,
-//! and a proxy that adds the key to Steam Web API requests so JS never sees it (ADR 0007).
+//! a proxy that adds the key to Steam Web API requests so JS never sees it (ADR 0007),
+//! and opening a game in the Steam client by app ID.
 
 mod keychain;
+mod launch;
 mod steam;
 mod storage;
 
@@ -26,6 +28,7 @@ pub fn run() {
             keychain::api_key_set,
             keychain::api_key_delete,
             steam::steam_get,
+            launch::open_in_steam,
         ])
         .run(tauri::generate_context!())
         .expect("error while running the tauri application");

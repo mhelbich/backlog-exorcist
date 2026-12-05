@@ -22,3 +22,9 @@ export function createTauriApiKeyStore(invoke: Invoke = defaultInvoke) {
 }
 
 export type TauriApiKeyStore = ReturnType<typeof createTauriApiKeyStore>
+
+/** Opens the game's page in the local Steam client. Rust builds the steam:// URL from the app ID. */
+export function openInSteam(appId: number, invoke: Invoke = defaultInvoke): Promise<void> {
+  if (!Number.isInteger(appId) || appId <= 0) return Promise.reject(new Error(`Not a Steam app ID: ${appId}`))
+  return invoke<null>('open_in_steam', { appId }).then(() => undefined)
+}
