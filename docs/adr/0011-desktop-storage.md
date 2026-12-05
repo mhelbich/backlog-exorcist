@@ -23,5 +23,5 @@ Slice 1 uses JSON files behind `KeyValueStorage`, the same storage model as the 
 - Data written by the CLI and by the desktop app has the same format, so the files can be copied between them.
 
 ## Action items
-- [x] Tauri storage adapter (`kv_get/kv_set/kv_delete` in `src-tauri/src/storage.rs`) ([roadmap, slice 1](../roadmap.md#slice-1-running-stack-library-in-local-marks-in-progress))
+- [x] Tauri storage adapter (`kv_get/kv_set/kv_delete` in `src-tauri/src/storage.rs`) ([roadmap, slice 1](../roadmap.md#slice-1-running-stack-library-in-local-marks-done))
 - [ ] Reassess at the start of slice 2 enrichment

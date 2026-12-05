@@ -23,5 +23,5 @@ Tauri can't cross-compile installers reliably: Windows installers need Windows, 
 - Tauri's updater needs its own signing key. Decide on that together with signing.
 
 ## Action items
-- [ ] Docker image for the Linux build ([roadmap, slice 1](../roadmap.md#slice-1-running-stack-library-in-local-marks-in-progress))
+- [x] Docker image for the Linux build: `docker/linux-build.Dockerfile`, `pnpm desktop:build:linux` ([roadmap, slice 1](../roadmap.md#slice-1-running-stack-library-in-local-marks-done))
 - [ ] CI matrix once a GitHub repository exists ([roadmap, later](../roadmap.md#later))
