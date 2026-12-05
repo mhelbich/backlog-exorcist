@@ -13,10 +13,12 @@ A desktop helper app for Steam libraries. It separates giveaway and bundle junk 
 - [x] core: local Keep / Junk / Play next marks, set on several games at once, kept across refreshes
 - [x] Node adapters (fetch, file storage, key from `.env`) and a dev CLI (`pnpm bx`)
 - [x] Docker image for lint, typecheck and tests
-- [ ] `apps/desktop`: Tauri 2 + client-only Nuxt
-- [ ] Tauri adapters: file storage ([ADR 0011](adr/0011-desktop-storage.md)), Steam requests with the key added on the Rust side ([ADR 0007](adr/0007-desktop-api-key-stays-in-rust.md))
-- [ ] Settings page: profile, and the API key saved to the OS keychain (shown as "saved", never displayed)
-- [ ] Library table: sort, filter, playtime, cover images, marks on several games at once
+- [x] `apps/desktop`: Tauri 2 + client-only Nuxt (Nuxt UI)
+- [x] Tauri adapters: file storage ([ADR 0011](adr/0011-desktop-storage.md)), Steam requests with the key added on the Rust side ([ADR 0007](adr/0007-desktop-api-key-stays-in-rust.md))
+- [x] Settings page: profile, and the API key saved to the OS keychain (shown as "saved", never displayed)
+- [x] Library table: sort, filter, search, playtime, cover images, marks on several games at once
+- [ ] Lint `.vue` files (ESLint currently covers only `.ts`)
+- [ ] App icon (currently the default Tauri icon)
 - [ ] Docker image for the Linux build ([ADR 0010](adr/0010-release-builds.md))
 
 Out of scope: any write to Steam.
@@ -39,6 +41,6 @@ Out of scope: any write to Steam.
 
 ## Open questions
 
-- Final app ID (suggestion: `dev.helbich.backlog-exorcist`)
+- Final app ID: `dev.helbich.backlog-exorcist` is used for now. Changing it later moves the app data folder and the keychain entry.
 - Whether the name is taken on GitHub, npm and crates.io
 - Naming: don't use "Steam" in the app name (Valve's branding rules); "for Steam" in the description is fine

@@ -18,6 +18,9 @@ pnpm vitest run packages/core/test/web-api.test.ts
 pnpm vitest run -t "never leaks the API key"
 pnpm check:docker               # same checks in a clean Linux container
 pnpm bx <command>               # dev CLI against the real Steam API (connect, refresh, summary, list, mark)
+pnpm desktop                    # Tauri dev: Nuxt on 127.0.0.1:3210 + Rust app window
+pnpm desktop:build              # release build and installers
+pnpm test:rust                  # cargo test for src-tauri (not part of pnpm check / Docker)
 ```
 
 `pnpm bx` needs `STEAM_API_KEY` in `.env` and stores data as JSON in `./data/`. Both are gitignored.
@@ -28,7 +31,9 @@ Hexagonal monorepo ([ADR 0002](docs/adr/0002-platform-free-core-with-ports.md)):
 
 - `packages/core`: all domain logic. It must not import Node built-ins, Tauri, Vue/Nuxt or `@backlog-exorcist/adapters`; ESLint enforces this. Its only connections to the outside world are the ports in `src/ports.ts` (`HttpClient`, `KeyValueStorage`, `Clock`, `SteamWebApi`). The entry point for apps is `createLibraryService()` in `src/library/service.ts`. `LibraryRepository` serializes snapshots and marks into `KeyValueStorage` under versioned keys (`*.v1`) and treats corrupt data as absent. Test fakes are exported from `@backlog-exorcist/core/testing`.
 - `packages/adapters`: port implementations, one export per platform (`./node` exists; `./tauri` is planned).
-- `apps/cli`: wires the Node adapters into core. `apps/desktop` (Tauri 2 + client-only Nuxt, [ADR 0001](docs/adr/0001-tauri-and-client-only-nuxt.md)) doesn't exist yet.
+- `apps/cli`: wires the Node adapters into core.
+- `apps/desktop`: Nuxt 4 SPA (`ssr: false`, Nuxt UI) plus `src-tauri`. `app/lib/services.ts` connects the Tauri adapters to core; pages use the `useLibrary()` composable. The Rust side has exactly three jobs: `kv_*` file storage, `api_key_*` keychain commands (no command returns the key), and `steam_get`, which accepts only `https://api.steampowered.com` URLs without a key and adds the key ([ADR 0007](docs/adr/0007-desktop-api-key-stays-in-rust.md)). Everything else belongs in core.
+- The webview CSP in `tauri.conf.json` allows images only from the Steam CDNs; icons are bundled at build time (no runtime fetches). New external hosts need a CSP entry.
 - Workspace packages export their `.ts` sources directly. There's no build step for internal packages, and Node 26 runs the CLI's `.ts` files natively.
 
 ## Rules that are easy to break

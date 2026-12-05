@@ -1,6 +1,6 @@
 # 0001. Tauri 2 desktop app with client-only Nuxt
 
-- Status: Proposed
+- Status: Accepted (built 2026-12-05)
 - Date: 2026-12-04
 - Deciders: Matthias
 
@@ -28,4 +28,4 @@ The app has to read and write local state, keep a secret, talk to Steam's HTTP A
 - If the Rust side grows well beyond a few commands, reconsider Electron, since its Node main process would cover those features in TypeScript.
 
 ## Action items
-- [ ] Set up `apps/desktop` with Tauri 2 + Nuxt ([roadmap, slice 1](../roadmap.md#slice-1-running-stack-library-in-local-marks-in-progress))
+- [x] Set up `apps/desktop` with Tauri 2 + Nuxt ([roadmap, slice 1](../roadmap.md#slice-1-running-stack-library-in-local-marks-in-progress))

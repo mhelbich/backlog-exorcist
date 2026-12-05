@@ -1,6 +1,6 @@
 # 0007. In the desktop app the API key stays on the Rust side
 
-- Status: Proposed
+- Status: Accepted (built 2026-12-05)
 - Date: 2026-12-05
 - Deciders: Matthias
 
@@ -25,4 +25,4 @@ Option B: on the desktop, the key is stored with the `keyring` crate (Windows Cr
 - The settings page can only show "key saved", never the key itself.
 
 ## Action items
-- [ ] Settings page and keychain commands ([roadmap, slice 1](../roadmap.md#slice-1-running-stack-library-in-local-marks-in-progress))
+- [x] Settings page and keychain commands. Built as `steam_get` plus `api_key_status/set/delete`; core uses `createSteamWebApi({ apiKey: 'transport' })`, so the parsing is shared. ([roadmap, slice 1](../roadmap.md#slice-1-running-stack-library-in-local-marks-in-progress))
