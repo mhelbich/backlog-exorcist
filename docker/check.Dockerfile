@@ -7,6 +7,9 @@ COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
 COPY packages/core/package.json packages/core/
 COPY packages/adapters/package.json packages/adapters/
 COPY apps/cli/package.json apps/cli/
-RUN pnpm install --frozen-lockfile
+COPY apps/desktop/package.json apps/desktop/
+# --ignore-scripts: the desktop postinstall (nuxt prepare) needs the sources; it runs after COPY.
+RUN pnpm install --frozen-lockfile --ignore-scripts
 COPY . .
+RUN pnpm --filter @backlog-exorcist/desktop exec nuxt prepare
 CMD ["pnpm", "check"]

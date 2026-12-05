@@ -1,0 +1,29 @@
+{
+  "name": "@backlog-exorcist/desktop",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Tauri 2 desktop app with a client-only Nuxt UI.",
+  "scripts": {
+    "dev": "nuxt dev --port 3210",
+    "generate": "nuxt generate",
+    "postinstall": "nuxt prepare",
+    "typecheck": "nuxt typecheck",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@backlog-exorcist/adapters": "workspace:*",
+    "@backlog-exorcist/core": "workspace:*",
+    "@iconify-json/lucide": "^1.2.163",
+    "@nuxt/ui": "^4.13.1",
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-opener": "^2.7.3",
+    "nuxt": "^4.7.1",
+    "tailwindcss": "^4.3.5"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.0",
+    "typescript": "~6.0.3",
+    "vue-tsc": "^3.3.14"
+  }
+}

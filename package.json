@@ -14,6 +14,9 @@
     "test:watch": "vitest",
     "check": "pnpm lint && pnpm typecheck && pnpm test",
     "bx": "pnpm --filter @backlog-exorcist/cli bx",
+    "desktop": "pnpm --filter @backlog-exorcist/desktop tauri dev",
+    "desktop:build": "pnpm --filter @backlog-exorcist/desktop tauri build",
+    "test:rust": "cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml",
     "check:docker": "docker build -f docker/check.Dockerfile -t backlog-exorcist-check . && docker run --rm backlog-exorcist-check"
   },
   "devDependencies": {

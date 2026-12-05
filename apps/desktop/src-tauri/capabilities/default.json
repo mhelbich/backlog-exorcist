@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Core APIs and opening links in the default browser. App commands (storage, keychain, Steam proxy) are allowed by default.",
+  "windows": ["main"],
+  "permissions": ["core:default", "opener:default"]
+}
