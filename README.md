@@ -2,7 +2,7 @@
 
 A desktop helper for Steam libraries: separate giveaway and bundle junk from genuinely good games, organize the library, and play what you already own.
 
-Project background and decisions: [docs/HANDOFF.md](docs/HANDOFF.md).
+Plans: [docs/roadmap.md](docs/roadmap.md) · Decisions: [docs/adr/](docs/adr/README.md) · Steam findings: [docs/steam-integration.md](docs/steam-integration.md)
 
 ## Layout
 
