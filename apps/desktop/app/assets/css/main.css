@@ -1,6 +1,14 @@
 @import "tailwindcss";
 @import "@nuxt/ui";
 
+/* Fonts for the theme picker, bundled so the app works offline (see composables/useTheme.ts).
+   The browser only downloads a font once it's selected. */
+@import "@fontsource-variable/inter/wght.css";
+@import "@fontsource-variable/public-sans/wght.css";
+@import "@fontsource-variable/dm-sans/wght.css";
+@import "@fontsource-variable/geist/wght.css";
+@import "@fontsource-variable/outfit/wght.css";
+
 /* Native form controls and scrollbars follow the color mode (WebView2 draws light ones otherwise). */
 :root {
   color-scheme: light;
