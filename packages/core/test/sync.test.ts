@@ -291,7 +291,7 @@ describe('pending changes', () => {
       // The preview only reads.
       expect(bridge.calls).toEqual(['readState'])
 
-      await expect(sync.apply(plan)).resolves.toEqual({ applied: 5, failures: [] })
+      await expect(sync.apply(plan)).resolves.toEqual({ applied: 5, failures: [], editFailures: [] })
       expect(bridge.calls.slice(1)).toEqual([
         `setHidden(${ORI}, true)`,
         `setHidden(${PORTAL}, false)`,

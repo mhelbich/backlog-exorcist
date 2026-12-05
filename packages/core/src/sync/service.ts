@@ -11,7 +11,17 @@ import {
   withoutChanges,
   type PendingChange,
 } from './changes.ts'
-import { changeCount, judgeChange, planChanges, plannedChanges, verifySync, type SyncFailure, type SyncPlan } from './plan.ts'
+import {
+  discardEdits,
+  judgeEdit,
+  loadEdits,
+  queueEdit,
+  retargetChanges,
+  saveEdits,
+  withoutEdits,
+  type CollectionEdit,
+} from './edits.ts'
+import { changeCount, judgeChange, planChanges, plannedChanges, verifyEdits, verifySync, type SyncFailure, type SyncPlan } from './plan.ts'
 import {
   changesFromAutomations,
   isComplete,
@@ -33,6 +43,14 @@ export interface SyncResult {
   readonly applied: number
   /** Changes Steam didn't take, found by reading the state back. They stay queued. */
   readonly failures: readonly SyncFailure[]
+  /** Collection edits Steam didn't take. They stay queued. */
+  readonly editFailures: readonly CollectionEdit[]
+}
+
+/** Both queues: game changes and collection edits. */
+export interface PendingState {
+  readonly changes: PendingChange[]
+  readonly edits: CollectionEdit[]
 }
 
 export interface SteamSyncDeps {
@@ -53,9 +71,12 @@ export function createSteamSyncService({ bridge, library, storage }: SteamSyncDe
     return new Map((view?.entries ?? []).map((e) => [e.game.appId, e]))
   }
 
-  /** Merges, then drops what the stored snapshot already shows, so the queue holds real edits only. */
+  /**
+   * Merges, then drops what the stored snapshot already shows, so the queue holds real edits only.
+   * Changes for a collection with a queued rename go to its new name; for one queued for deletion they're dropped.
+   */
   async function queue(changes: readonly PendingChange[]): Promise<PendingChange[]> {
-    const incoming = changes.map(normalizeChange)
+    const incoming = retargetChanges(changes.map(normalizeChange), await loadEdits(storage))
     const entries = await entriesByApp()
     const merged = mergeChanges(await loadPendingChanges(storage), incoming)
     const next = merged.filter((c) => !shownInSnapshot(c, entries.get(c.appId)))
@@ -68,7 +89,7 @@ export function createSteamSyncService({ bridge, library, storage }: SteamSyncDe
     if (view === null) throw new NoProfileError()
     const { state } = await library.readFromSteam()
     const names = new Map([...state.apps.map((a) => [a.appId, a.name] as const), ...view.entries.map((e) => [e.game.appId, e.game.name] as const)])
-    const plan = planChanges(await loadPendingChanges(storage), state, (id) => names.get(id) ?? `App ${id}`)
+    const plan = planChanges(await loadPendingChanges(storage), state, (id) => names.get(id) ?? `App ${id}`, await loadEdits(storage))
     return { plan, changes: changeCount(plan), state }
   }
 
@@ -107,7 +128,25 @@ export function createSteamSyncService({ bridge, library, storage }: SteamSyncDe
       await savePendingChanges(storage, next)
       return next
     },
+    edits: () => loadEdits(storage),
+
+    /** Queues a collection edit; queued game changes for that collection follow it (see queueEdit). */
+    async queueEdit(edit: CollectionEdit): Promise<PendingState> {
+      const next = queueEdit({ changes: await loadPendingChanges(storage), edits: await loadEdits(storage) }, edit)
+      await savePendingChanges(storage, next.changes)
+      await saveEdits(storage, next.edits)
+      return next
+    },
+
+    async discardEdits(edits: readonly CollectionEdit[]): Promise<PendingState> {
+      const next = discardEdits({ changes: await loadPendingChanges(storage), edits: await loadEdits(storage) }, edits)
+      await savePendingChanges(storage, next.changes)
+      await saveEdits(storage, next.edits)
+      return next
+    },
+
     async clearPending(): Promise<void> {
+      await saveEdits(storage, [])
       await savePendingChanges(storage, [])
     },
 
@@ -135,18 +174,29 @@ export function createSteamSyncService({ bridge, library, storage }: SteamSyncDe
      */
     async apply(plan: SyncPlan): Promise<SyncResult> {
       const ids = (games: readonly { appId: number }[]) => games.map((g) => g.appId)
+      // Creates and renames first, so game changes find their collections; deletes last.
+      for (const edit of plan.edits) {
+        if (edit.kind === 'create') await bridge.createCollection(edit.name)
+        else if (edit.kind === 'rename') await bridge.renameCollection(edit.id, edit.to)
+      }
       if (plan.hide.length > 0) await bridge.setHidden(ids(plan.hide), true)
       if (plan.unhide.length > 0) await bridge.setHidden(ids(plan.unhide), false)
       for (const c of plan.collections) {
         if (c.add.length > 0) await bridge.addToCollection(c.name, ids(c.add))
         if (c.remove.length > 0) await bridge.removeFromCollection(c.name, ids(c.remove))
       }
+      for (const edit of plan.edits) {
+        if (edit.kind === 'delete') await bridge.deleteCollection(edit.id)
+      }
 
       const { state } = await library.readFromSteam()
       const failures = verifySync(plan, state)
+      const editFailures = verifyEdits(plan, state)
       const landed = plannedChanges(plan).filter((c) => judgeChange(c, state) === 'done')
+      const landedEdits = plan.edits.filter((e) => judgeEdit(e, state.collections) === 'done')
       await savePendingChanges(storage, withoutChanges(await loadPendingChanges(storage), [...plan.done, ...landed]))
-      return { applied: landed.length, failures }
+      await saveEdits(storage, withoutEdits(await loadEdits(storage), [...plan.doneEdits, ...landedEdits]))
+      return { applied: landed.length + landedEdits.length, failures, editFailures }
     },
   }
 }

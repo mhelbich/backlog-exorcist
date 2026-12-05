@@ -25,6 +25,7 @@ If one part of a decision is built and another isn't, split it into two ADRs rat
 | [0011](0011-desktop-storage.md) | Desktop storage: JSON files behind KeyValueStorage first | Accepted (slice 1) |
 | [0012](0012-steam-is-the-source-of-truth-for-organization.md) | Steam is the source of truth for organization; the app edits it with pending changes | Proposed |
 | [0013](0013-app-restarts-steam-for-debug-mode.md) | The app may restart the Steam client to switch debug mode | Accepted |
+| [0014](0014-collection-edits-refer-to-steam-ids.md) | Collection edits refer to Steam's collection IDs; game changes keep names | Accepted |
 
 ## Template
 

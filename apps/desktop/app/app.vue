@@ -1,13 +1,14 @@
 <script setup lang="ts">
-const { pending } = usePendingChanges()
+const { count } = usePendingChanges()
 const links = computed(() => [
   { label: 'Library', icon: 'i-lucide-library', to: '/' },
+  { label: 'Collections', icon: 'i-lucide-folders', to: '/collections' },
   {
     label: 'Steam',
     icon: 'i-lucide-folder-sync',
     to: '/steam',
     // The number of queued changes, so they aren't forgotten.
-    ...(pending.value.length > 0 ? { badge: { label: String(pending.value.length), color: 'primary' as const } } : {}),
+    ...(count.value > 0 ? { badge: { label: String(count.value), color: 'primary' as const } } : {}),
   },
   { label: 'Settings', icon: 'i-lucide-settings', to: '/settings' },
 ])

@@ -86,7 +86,11 @@ export interface LibraryView {
 }
 
 export interface CollectionInfo {
+  /** Steam's ID: `uc-...` for the user's own, `favorite` for Favorites. */
+  readonly id: string
   readonly name: string
+  /** Filled by Steam from filters; the app shows it but doesn't change it. */
+  readonly dynamic: boolean
   /** A static user collection the app can add games to and remove them from. */
   readonly writable: boolean
   readonly size: number
@@ -195,7 +199,9 @@ export function createLibraryService({ api, storage, clock = systemClock, bridge
         steamReadAt: client?.readAt ?? null,
         entries,
         collections: (client?.collections ?? []).filter(isShownCollection).map((c) => ({
+          id: c.id,
           name: c.name,
+          dynamic: c.dynamic,
           writable: findWritableCollection([c], c.name) !== undefined,
           size: c.appIds.length,
         })),

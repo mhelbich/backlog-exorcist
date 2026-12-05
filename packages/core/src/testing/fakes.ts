@@ -115,6 +115,25 @@ export class FakeSteamClientBridge implements SteamClientBridge {
     return Promise.resolve()
   }
 
+  createCollection(name: string): Promise<void> {
+    this.calls.push(`createCollection(${name})`)
+    const writable = this.collections.some((c) => c.id.startsWith('uc-') && c.name === name && !c.dynamic && c.editable)
+    if (!writable) this.collections.push({ id: `uc-fake${this.#nextId++}`, name, dynamic: false, editable: true, appIds: [] })
+    return Promise.resolve()
+  }
+
+  renameCollection(id: string, name: string): Promise<void> {
+    this.calls.push(`renameCollection(${id}, ${name})`)
+    this.collections = this.collections.map((c) => (c.id === id ? { ...c, name } : c))
+    return Promise.resolve()
+  }
+
+  deleteCollection(id: string): Promise<void> {
+    this.calls.push(`deleteCollection(${id})`)
+    this.collections = this.collections.filter((c) => c.id !== id)
+    return Promise.resolve()
+  }
+
   /**
    * What status() reports after a restart, one per call; the last one sticks. Empty: ready in
    * debug mode, unavailable otherwise.

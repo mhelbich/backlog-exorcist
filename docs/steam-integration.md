@@ -37,7 +37,8 @@ Unofficial, used for writes ([ADR 0004](adr/0004-write-via-steam-client-devtools
 - Remove from a collection: `collection.AsDragDropCollection().RemoveApps([overview, ...])`, then `await collection.Save()`. Same trap: **bare app IDs are silently ignored** (verified 2026-12-05).
 - Rename: `collection.AsEditableCollection().displayName = newName`, then `await collection.Save()`. The ID stays the same (verified 2026-12-05).
 - Cloud storage keeps each user collection under its ID as `{"id","name","added":[...],"removed":[...]}`; `Delete()` removes the entry.
-- Delete a collection: `await collection.Delete()`.
+- Delete a collection: `await collection.Delete()`. Create (empty), rename and delete were verified through the app on 2026-12-06.
+- User collection IDs are `uc-` plus 12 to 14 Base64-like characters; seen so far: letters, digits, `*` and `+` (e.g. `uc-J*+StnrgTpMgs`).
 - Find collections by name: `collectionStore.GetUserCollectionsByName(name)` returns an array, since names aren't unique.
 - **"Mark as private" can't be set** from the client's JS: there's no setter in `collectionStore`, `appStore` or `SteamClient.*`. Out of scope.
 - The methods are minified MobX actions (`toString()` shows native code) with no documented signatures. Read the state back after every write.

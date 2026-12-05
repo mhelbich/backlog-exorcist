@@ -173,6 +173,61 @@ pub fn remove_from_collection_js(name: &str, app_ids: &[u32]) -> String {
     )
 }
 
+/// Creates an empty static collection, unless a writable one with this name exists already.
+pub fn create_collection_js(name: &str) -> String {
+    format!(
+        r#"(async () => {{
+  const name = {name};
+  const same = collectionStore.GetUserCollectionsByName(name);
+  if (same.some((c) => String(c.id).startsWith('uc-') && !c.bIsDynamic && c.bAllowsDragAndDrop)) return true;
+  if (same.length > 0) throw new Error('"' + name + '" is taken by a collection the app can not use');
+  await collectionStore.NewUnsavedCollection(name, undefined, []).Save();
+  return true;
+}})()"#,
+        name = json!(name)
+    )
+}
+
+/// Renames the static user collection with this ID. The ID stays the same (verified 2026-12-05).
+pub fn rename_collection_js(id: &str, name: &str) -> String {
+    format!(
+        r#"(async () => {{
+  const id = {id}, name = {name};
+  const c = collectionStore.userCollections.find((c) => c.id === id);
+  if (!c) throw new Error('The collection no longer exists');
+  if (c.bIsDynamic || !c.bAllowsDragAndDrop) throw new Error('Dynamic collections are left alone');
+  c.AsEditableCollection().displayName = name;
+  await c.Save();
+  return true;
+}})()"#,
+        id = json!(id),
+        name = json!(name)
+    )
+}
+
+/// Deletes the static user collection with this ID; the games stay in the library. Gone already: nothing to do.
+pub fn delete_collection_js(id: &str) -> String {
+    format!(
+        r#"(async () => {{
+  const id = {id};
+  const c = collectionStore.userCollections.find((c) => c.id === id);
+  if (!c) return true;
+  if (c.bIsDynamic || !c.bAllowsDragAndDrop) throw new Error('Dynamic collections are left alone');
+  await c.Delete();
+  return true;
+}})()"#,
+        id = json!(id)
+    )
+}
+
+/// User collection IDs look like `uc-<random>`, where the random part uses Base64-like characters
+/// (seen: letters, digits, `*` and `+`); system ones (favorite, hidden, type-*) are refused.
+pub fn validate_collection_id(id: &str) -> Result<(), String> {
+    let rest = id.strip_prefix("uc-").unwrap_or_default();
+    let ok = !rest.is_empty() && rest.len() <= 60 && rest.chars().all(|c| c.is_ascii_graphic() && c != '"' && c != '\\');
+    if ok { Ok(()) } else { Err("Not the ID of a user collection.".to_string()) }
+}
+
 pub fn validate_app_ids(app_ids: &[u32]) -> Result<(), String> {
     if app_ids.is_empty() || app_ids.len() > MAX_APPS {
         return Err(format!("Expected 1 to {MAX_APPS} app IDs."));
@@ -309,6 +364,25 @@ pub async fn steam_client_remove_from_collection(name: String, app_ids: Vec<u32>
     evaluate(&remove_from_collection_js(&name, &app_ids)).await.map(|_| ())
 }
 
+#[tauri::command]
+pub async fn steam_client_create_collection(name: String) -> Result<(), String> {
+    validate_name(&name)?;
+    evaluate(&create_collection_js(&name)).await.map(|_| ())
+}
+
+#[tauri::command]
+pub async fn steam_client_rename_collection(id: String, name: String) -> Result<(), String> {
+    validate_collection_id(&id)?;
+    validate_name(&name)?;
+    evaluate(&rename_collection_js(&id, &name)).await.map(|_| ())
+}
+
+#[tauri::command]
+pub async fn steam_client_delete_collection(id: String) -> Result<(), String> {
+    validate_collection_id(&id)?;
+    evaluate(&delete_collection_js(&id)).await.map(|_| ())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -339,6 +413,25 @@ mod tests {
             set_hidden_js(&[1, 2], true),
             "(async () => { await collectionStore.SetAppsAsHidden([1,2], true); return true; })()"
         );
+    }
+
+    #[test]
+    fn embeds_collection_edits_as_json_literals() {
+        assert!(create_collection_js(r#"x"); evil(""#).contains(r#"const name = "x\"); evil(\"";"#));
+        let js = rename_collection_js("uc-abc", r#"a"b"#);
+        assert!(js.contains(r#"const id = "uc-abc", name = "a\"b";"#));
+        assert!(js.contains("AsEditableCollection().displayName = name"));
+        assert!(delete_collection_js("uc-abc").contains(r#"const id = "uc-abc";"#));
+    }
+
+    #[test]
+    fn accepts_only_user_collection_ids() {
+        for ok in ["uc-1a2B3c", "uc-a_b-c", "uc-J*+StnrgTpMgs", "uc-a/b="] {
+            assert!(validate_collection_id(ok).is_ok(), "{ok}");
+        }
+        for bad in ["", "uc-", "favorite", "hidden", "type-music", "uc-a\"b", "uc-a\\b", "uc-a b", "uc-ä", &format!("uc-{}", "x".repeat(61))] {
+            assert!(validate_collection_id(bad).is_err(), "{bad:?}");
+        }
     }
 
     #[test]

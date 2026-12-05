@@ -1,5 +1,6 @@
 import { findWritableCollection, type SteamClientState } from '../domain/steam-client.ts'
 import type { PendingChange } from './changes.ts'
+import { editedCollections, judgeEdit, realCollectionId, type CollectionEdit } from './edits.ts'
 
 export interface SyncGame {
   readonly appId: number
@@ -20,8 +21,18 @@ export interface SkippedChange {
   readonly reason: string
 }
 
+export interface SkippedEdit {
+  readonly edit: CollectionEdit
+  readonly reason: string
+}
+
 /** The queued changes, diffed against fresh client state. */
 export interface SyncPlan {
+  /** Collection edits to write: creates and renames before the game changes, deletes after them. */
+  readonly edits: readonly CollectionEdit[]
+  /** Queued edits Steam already has. */
+  readonly doneEdits: readonly CollectionEdit[]
+  readonly skippedEdits: readonly SkippedEdit[]
   readonly hide: readonly SyncGame[]
   readonly unhide: readonly SyncGame[]
   /** Only collections with at least one game to add or remove. */
@@ -56,7 +67,20 @@ export function planChanges(
   queue: readonly PendingChange[],
   state: ClientOrganization,
   nameOf: (appId: number) => string = (appId) => `App ${appId}`,
+  queuedEdits: readonly CollectionEdit[] = [],
 ): SyncPlan {
+  const edits: CollectionEdit[] = []
+  const doneEdits: CollectionEdit[] = []
+  const skippedEdits: SkippedEdit[] = []
+  for (const edit of queuedEdits) {
+    const verdict = judgeEdit(edit, state.collections)
+    if (verdict === 'done') doneEdits.push(edit)
+    else if (verdict === 'todo') edits.push(edit)
+    else skippedEdits.push({ edit, reason: verdict.skip })
+  }
+  // Game changes are judged against the collections as the edits will leave them.
+  const after: ClientOrganization = { hidden: state.hidden, collections: editedCollections(state.collections, edits) }
+
   const game = (appId: number): SyncGame => ({ appId, name: nameOf(appId) })
   const hide: SyncGame[] = []
   const unhide: SyncGame[] = []
@@ -65,7 +89,7 @@ export function planChanges(
   const skipped: SkippedChange[] = []
 
   for (const change of queue) {
-    const verdict = judgeChange(change, state)
+    const verdict = judgeChange(change, after)
     if (verdict === 'done') {
       done.push(change)
     } else if (verdict !== 'todo') {
@@ -82,11 +106,14 @@ export function planChanges(
   }
 
   return {
+    edits,
+    doneEdits,
+    skippedEdits,
     hide,
     unhide,
     collections: [...collections].map(([name, c]) => ({
       name,
-      existingId: findWritableCollection(state.collections, name)?.id ?? null,
+      existingId: realCollectionId(findWritableCollection(after.collections, name)),
       add: c.add,
       remove: c.remove,
     })),
@@ -108,12 +135,17 @@ export function plannedChanges(plan: SyncPlan): PendingChange[] {
 }
 
 export function changeCount(plan: SyncPlan): number {
-  return plan.hide.length + plan.unhide.length + plan.collections.reduce((n, c) => n + c.add.length + c.remove.length, 0)
+  return plan.edits.length + plan.hide.length + plan.unhide.length + plan.collections.reduce((n, c) => n + c.add.length + c.remove.length, 0)
 }
 
 export interface SyncFailure {
   readonly game: SyncGame
   readonly change: PendingChange
+}
+
+/** The planned collection edits Steam doesn't show after applying. */
+export function verifyEdits(plan: SyncPlan, after: ClientOrganization): CollectionEdit[] {
+  return plan.edits.filter((edit) => judgeEdit(edit, after.collections) !== 'done')
 }
 
 /** The planned changes Steam doesn't show after applying, found by reading its state back. */

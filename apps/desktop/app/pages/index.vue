@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { AppKind, Mark, PendingChange, PlaytimeBucket } from '@backlog-exorcist/core'
+import { queuedCollectionNames, type AppKind, type Mark, type PendingChange, type PlaytimeBucket } from '@backlog-exorcist/core'
 import type { DropdownMenuItem, TableColumn } from '@nuxt/ui'
 import { errorMessage, inDesktopApp, openGameInSteam } from '~/lib/services'
 import { kindLabels } from '~/lib/labels'
@@ -32,7 +32,7 @@ const toast = useToast()
 
 const { view, steamId, loading, refreshing, readingSteam, error, load, refresh, readFromSteam, setMark } = useLibrary()
 onMounted(load)
-const { byApp, queue } = usePendingChanges()
+const { byApp, edits, queue } = usePendingChanges()
 
 // ---- filters -------------------------------------------------------------
 type BucketFilter = PlaytimeBucket | 'all'
@@ -195,11 +195,12 @@ async function loadFromSteam() {
 }
 
 // ---- actions: marks and Steam edits (queued, applied on the Steam page) ----
+/** Collections games can be added to, as the queued collection edits will leave them. */
 const writableCollections = computed(() =>
-  (view.value?.collections ?? [])
-    .filter((c) => c.writable)
-    .map((c) => c.name)
-    .sort((a, b) => a.localeCompare(b)),
+  queuedCollectionNames(
+    (view.value?.collections ?? []).filter((c) => c.writable),
+    edits.value,
+  ).sort((a, b) => a.localeCompare(b)),
 )
 const selectedRows = computed(() => rows.value.filter((r) => selectedIds.value.includes(r.appId)))
 

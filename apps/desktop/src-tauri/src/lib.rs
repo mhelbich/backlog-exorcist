@@ -38,6 +38,9 @@ pub fn run() {
             steam_client::steam_client_set_hidden,
             steam_client::steam_client_add_to_collection,
             steam_client::steam_client_remove_from_collection,
+            steam_client::steam_client_create_collection,
+            steam_client::steam_client_rename_collection,
+            steam_client::steam_client_delete_collection,
             steam_restart::steam_client_restart,
         ])
         .run(tauri::generate_context!())

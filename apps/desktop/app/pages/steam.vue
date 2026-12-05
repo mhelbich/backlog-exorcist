@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import {
   describeChange,
+  describeEdit,
+  type CollectionEdit,
   type PendingChange,
   type SteamClientStatus,
   type SyncGame,
@@ -15,7 +17,7 @@ const result = ref<SyncResult | null>(null)
 const busy = ref<'checking' | 'applying' | 'restarting' | null>(null)
 const error = ref<string | null>(null)
 const { view, load: loadLibrary } = useLibrary()
-const { pending, ready, reload, discard, clear } = usePendingChanges()
+const { pending, edits, count, ready, reload, discard, discardEdits, clear } = usePendingChanges()
 
 /** Check the connection and, when it's there, diff the queue against fresh state. Only reads. */
 async function check() {
@@ -23,7 +25,7 @@ async function check() {
   error.value = null
   try {
     status.value = await steamSync.status()
-    preview.value = status.value.kind === 'ready' && pending.value.length > 0 ? await steamSync.preview() : null
+    preview.value = status.value.kind === 'ready' && count.value > 0 ? await steamSync.preview() : null
     // The preview stored a fresh snapshot.
     if (preview.value) await loadLibrary()
   } catch (e) {
@@ -40,7 +42,7 @@ async function apply() {
   try {
     result.value = await steamSync.apply(preview.value.plan)
     await Promise.all([reload(), loadLibrary()])
-    preview.value = pending.value.length > 0 ? await steamSync.preview() : null
+    preview.value = count.value > 0 ? await steamSync.preview() : null
   } catch (e) {
     error.value = errorMessage(e)
   } finally {
@@ -50,7 +52,7 @@ async function apply() {
 
 // A changed queue makes the preview stale.
 watch(
-  () => pending.value.length,
+  () => count.value,
   () => {
     preview.value = null
   },
@@ -97,6 +99,20 @@ async function clearAll() {
   await clear()
   result.value = null
 }
+
+const editIcon = (edit: CollectionEdit) =>
+  edit.kind === 'create' ? 'i-lucide-folder-plus' : edit.kind === 'rename' ? 'i-lucide-folder-pen' : 'i-lucide-folder-x'
+const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
+
+/** Failures of the last apply, games and collection edits together. */
+const failureText = computed(() =>
+  result.value
+    ? [
+        ...result.value.failures.map((f) => `${f.game.name} (${describeChange(f.change)})`),
+        ...result.value.editFailures.map((e) => describeEdit(e)),
+      ]
+    : [],
+)
 
 // ---- review --------------------------------------------------------------
 interface Section {
@@ -269,14 +285,14 @@ async function restart() {
 
     <UAlert
       v-if="result"
-      :color="result.failures.length === 0 ? 'success' : 'warning'"
+      :color="failureText.length === 0 ? 'success' : 'warning'"
       variant="subtle"
-      :icon="result.failures.length === 0 ? 'i-lucide-circle-check' : 'i-lucide-triangle-alert'"
+      :icon="failureText.length === 0 ? 'i-lucide-circle-check' : 'i-lucide-triangle-alert'"
       :title="`Applied ${result.applied} change${result.applied === 1 ? '' : 's'}`"
       :description="
-        result.failures.length === 0
+        failureText.length === 0
           ? 'Checked against Steam afterwards: everything is in place.'
-          : `Steam didn't take ${result.failures.length}, so they stay queued: ${result.failures.map((f) => `${f.game.name} (${describeChange(f.change)})`).join(', ')}`
+          : `Steam didn't take ${failureText.length}, so they stay queued: ${failureText.join(', ')}`
       "
     />
 
@@ -286,10 +302,10 @@ async function restart() {
         <div class="flex items-center justify-between gap-4">
           <h2 class="flex items-center gap-2 font-semibold">
             Pending changes
-            <UBadge v-if="pending.length > 0" color="primary" variant="subtle">{{ pending.length }}</UBadge>
+            <UBadge v-if="count > 0" color="primary" variant="subtle">{{ count }}</UBadge>
           </h2>
           <div class="flex items-center gap-2">
-            <UButton v-if="pending.length > 0" color="neutral" variant="ghost" icon="i-lucide-trash-2" :disabled="busy !== null" @click="clearAll">
+            <UButton v-if="count > 0" color="neutral" variant="ghost" icon="i-lucide-trash-2" :disabled="busy !== null" @click="clearAll">
               Discard all
             </UButton>
             <UButton
@@ -302,7 +318,7 @@ async function restart() {
               Apply {{ preview.changes }} change{{ preview.changes === 1 ? '' : 's' }}
             </UButton>
             <UButton
-              v-else-if="status?.kind === 'ready' && pending.length > 0 && !preview"
+              v-else-if="status?.kind === 'ready' && count > 0 && !preview"
               icon="i-lucide-scan-search"
               :loading="busy === 'checking'"
               :disabled="busy !== null"
@@ -314,20 +330,38 @@ async function restart() {
         </div>
       </template>
 
-      <p v-if="pending.length === 0" class="text-sm text-muted">
-        Nothing queued. Select games in the library and use the <em>Steam</em> menu, or queue them with the automations below.
+      <p v-if="count === 0" class="text-sm text-muted">
+        Nothing queued. Select games in the library and use the <em>Steam</em> menu, edit collections on the Collections page, or queue
+        changes with the automations below.
       </p>
 
       <!-- Reviewed: what applying will actually write -->
       <div v-else-if="preview" class="flex flex-col gap-5">
         <p class="text-sm text-muted">
           Checked against Steam just now.
-          <template v-if="preview.plan.done.length > 0">
-            {{ preview.plan.done.length }} queued change{{ preview.plan.done.length === 1 ? ' is' : 's are' }} already in Steam and will be dropped.
+          <template v-if="preview.plan.done.length + preview.plan.doneEdits.length > 0">
+            {{ preview.plan.done.length + preview.plan.doneEdits.length }} queued change{{
+              preview.plan.done.length + preview.plan.doneEdits.length === 1 ? ' is' : 's are'
+            }}
+            already in Steam and will be dropped.
           </template>
-          Everything here can be undone in Steam; nothing is removed from your account.
+          Nothing is removed from your account; deleting a collection keeps its games.
         </p>
         <p v-if="preview.changes === 0" class="text-sm">Steam already has everything in the queue.</p>
+        <section v-if="preview.plan.edits.length > 0" class="flex flex-col gap-2">
+          <h3 class="flex items-center gap-2 text-sm font-medium">
+            <UIcon name="i-lucide-folders" class="size-4" />
+            Collections
+            <UBadge color="neutral" variant="subtle" size="sm">{{ preview.plan.edits.length }}</UBadge>
+            <span class="font-normal text-muted">· created and renamed first, deleted last</span>
+          </h3>
+          <ul class="rounded border border-default py-1 text-sm">
+            <li v-for="e in preview.plan.edits" :key="describeEdit(e)" class="flex items-center justify-between gap-2 px-3">
+              <span class="flex items-center gap-2"><UIcon :name="editIcon(e)" class="size-4 text-muted" />{{ capitalize(describeEdit(e)) }}</span>
+              <UButton color="neutral" variant="ghost" size="xs" icon="i-lucide-x" :aria-label="`Discard: ${describeEdit(e)}`" @click="discardEdits([e])" />
+            </li>
+          </ul>
+        </section>
         <section v-for="s in sections" :key="s.key" class="flex flex-col gap-2">
           <h3 class="flex items-center gap-2 text-sm font-medium">
             <UIcon :name="s.icon" class="size-4" />
@@ -349,9 +383,13 @@ async function restart() {
             </li>
           </ul>
         </section>
-        <div v-if="preview.plan.skipped.length > 0" class="flex flex-col gap-1 text-sm">
+        <div v-if="preview.plan.skipped.length + preview.plan.skippedEdits.length > 0" class="flex flex-col gap-1 text-sm">
           <h3 class="font-medium">Can't be applied</h3>
           <ul class="list-inside list-disc text-muted">
+            <li v-for="s in preview.plan.skippedEdits" :key="describeEdit(s.edit)">
+              {{ capitalize(describeEdit(s.edit)) }}: {{ s.reason }}
+              <UButton color="neutral" variant="link" size="xs" @click="discardEdits([s.edit])">Discard</UButton>
+            </li>
             <li v-for="s in preview.plan.skipped" :key="`${s.change.kind}:${s.game.appId}:${describeChange(s.change)}`">
               {{ s.game.name }}: {{ s.reason }}
               <UButton color="neutral" variant="link" size="xs" @click="discard([s.change])">Discard</UButton>
@@ -365,6 +403,19 @@ async function restart() {
         <p v-if="status?.kind !== 'ready'" class="text-sm text-muted">
           To apply them, put Steam in debug mode (see above). They're kept until then.
         </p>
+        <section v-if="edits.length > 0" class="flex flex-col gap-2">
+          <h3 class="flex items-center gap-2 text-sm font-medium">
+            <UIcon name="i-lucide-folders" class="size-4" />
+            Collections
+            <UBadge color="neutral" variant="subtle" size="sm">{{ edits.length }}</UBadge>
+          </h3>
+          <ul class="rounded border border-default py-1 text-sm">
+            <li v-for="e in edits" :key="describeEdit(e)" class="flex items-center justify-between gap-2 px-3">
+              <span class="flex items-center gap-2"><UIcon :name="editIcon(e)" class="size-4 text-muted" />{{ capitalize(describeEdit(e)) }}</span>
+              <UButton color="neutral" variant="ghost" size="xs" icon="i-lucide-x" :aria-label="`Discard: ${describeEdit(e)}`" @click="discardEdits([e])" />
+            </li>
+          </ul>
+        </section>
         <section v-for="g in groups" :key="g.key" class="flex flex-col gap-2">
           <h3 class="flex items-center gap-2 text-sm font-medium">
             <UIcon :name="g.icon" class="size-4" />

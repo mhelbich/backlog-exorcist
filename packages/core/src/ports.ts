@@ -53,6 +53,12 @@ export interface SteamClientBridge {
   addToCollection(name: string, appIds: readonly number[]): Promise<void>
   /** Takes apps out of the static user collection with this name; does nothing if there's none. */
   removeFromCollection(name: string, appIds: readonly number[]): Promise<void>
+  /** Creates an empty static collection, unless a writable one with this name exists. */
+  createCollection(name: string): Promise<void>
+  /** Renames the static user collection with this ID (`uc-...`); its ID stays the same. */
+  renameCollection(id: string, name: string): Promise<void>
+  /** Deletes the static user collection with this ID; the games stay in the library. Gone already: nothing to do. */
+  deleteCollection(id: string): Promise<void>
   /**
    * Closes the Steam client (like Steam → Exit) and starts it again, in debug mode or normally.
    * In debug mode it resolves once the devtools answer; the client may still be loading.

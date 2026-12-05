@@ -48,5 +48,5 @@ The Web API stays the baseline for the library ([0003](0003-read-library-via-ste
 - [x] Spike: `RemoveApps`, renaming a collection, `appStore.allApps`, what overviews say about apps missing from the library ([roadmap](../roadmap.md#slice-2-organize-the-library-through-the-steam-client))
 - [x] Client snapshot, stored and shown in the library table (read only)
 - [x] Pending changes, bulk actions in the table, review-and-apply page
-- [ ] Collections management (create, rename, delete)
+- [x] Collections management (create, rename, delete), see [0014](0014-collection-edits-refer-to-steam-ids.md)
 - [x] Automations with conditions on marks and app kinds, presets (built 2026-12-06). The presets differ from point 4: the former rules per mark come first, then playtests and test servers → hide, off by default. There is no tools preset and no "Playtests" collection; users can add both as automations.
