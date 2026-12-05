@@ -8,7 +8,8 @@ What's known about getting data into and out of Steam. Decisions based on these 
 |---|---|---|
 | `IPlayerService/GetOwnedGames/v1` | Owned games and playtime | Needs `include_appinfo=1` for names and icons. With private "Game details", it returns HTTP 200 with `{"response":{}}`. |
 | `ISteamUser/ResolveVanityURL/v1` | Custom URL name to SteamID64 | `success: 1` = found, `42` = no match |
-| Store `appdetails`, `appreviews` (public, no key) | Enrichment (slice 2) | Rate limited; cache results |
+| `IStoreBrowseService/GetItems/v1` | Image URLs (built), later reviews, tags, categories | No key needed. Takes `input_json` with up to 50 app IDs per request here. `include_assets` returns `asset_url_format` plus hashed file names. Delisted apps come back without assets. |
+| Store `appdetails`, `appreviews` (public, no key) | Fallback for enrichment | One app per request and strictly rate limited; prefer GetItems |
 
 - The key goes in the query string, so URLs must never be logged ([ADR 0006](adr/0006-api-key-never-logged.md)).
 - There's no API for hiding games, collections, private status or removing games from the account.
@@ -45,4 +46,8 @@ For scoring in slice 2:
 
 ## Images
 
-`packages/core/src/domain/game.ts` builds URLs for the header (460×215, almost always available), the 600×900 capsule (missing for some old apps) and the icon.
+Steam moved store images to hashed paths, e.g. `store_item_assets/steam/apps/3527290/31bac6b2…/header.jpg`. The old pattern `cdn.cloudflare.steamstatic.com/steam/apps/<id>/header.jpg` still works for many older games but returns 404 for newer ones (PEAK, Hell Maiden). The hash can't be derived, so:
+
+- On every refresh, core asks GetItems for the image paths (`getStoreImages`) and stores them as `library.images.v1`.
+- Games the store doesn't know (delisted, test builds) fall back to the old pattern (`legacyImageUrls`); the UI hides images that still fail.
+- Measured on a library of 408 games (2026-12-05): 395 resolved through the store, 13 used the fallback, 407 images loaded, and 1 test build has no image at all.

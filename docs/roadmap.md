@@ -26,7 +26,8 @@ Out of scope: any write to Steam.
 ## Slice 2: enrichment, scoring, triage, Steam client connection
 
 - **First: the spike from [ADR 0004](adr/0004-write-via-steam-client-devtools.md#action-items).** Connect to the client's devtools, hide and unhide one game, read collections. Everything below about the client depends on it.
-- Store data and review enrichment (public store endpoints: app details, review summaries)
+- [x] Image URLs from `IStoreBrowseService/GetItems` (the old header URLs 404 for newer games)
+- Store data and review enrichment: extend the same GetItems request (reviews, tags, categories)
 - Junk scoring from the signals in [steam-integration.md](steam-integration.md#junk-signals)
 - Card triage mode, keyboard-driven: left = junk, right = keep, up = play next, down = completed. Same data as the table.
 - `SteamClientBridge` over the client's devtools, connected from the Rust side: hide games and fill collections, always with a preview and confirmation. The UI guides the user into Steam's debug mode only while applying changes.
