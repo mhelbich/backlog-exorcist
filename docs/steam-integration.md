@@ -82,3 +82,4 @@ Steam moved store images to hashed paths, e.g. `store_item_assets/steam/apps/352
 - On every refresh, core asks GetItems for the image paths (`getStoreImages`) and stores them as `library.images.v1`.
 - Games the store doesn't know (delisted, test builds) fall back to the old pattern (`legacyImageUrls`); the UI hides images that still fail.
 - Measured on a library of 408 games (2026-12-05): 395 resolved through the store, 13 used the fallback, 407 images loaded, and 1 test build has no image at all.
+- Apps only the client lists (Family Sharing, some free licenses) aren't in the Web API's answer, so Refresh alone missed them: on 2026-12-06, 9 of them fell back to the old pattern and none loaded. Refresh now includes them, and Read from Steam looks up the ones that still have no images. 8 resolved; the ninth (615000) is unknown to the store (`success: 15`, `visible: false`) and has no image on the CDN.

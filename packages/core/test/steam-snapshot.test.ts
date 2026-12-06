@@ -11,13 +11,15 @@ import {
   type SteamId64,
 } from '../src/index.ts'
 import { FakeHttpClient, FakeSteamClientBridge, fixedClock, MemoryStorage } from '../src/testing/fakes.ts'
-import { ownedGamesResponse, TEST_KEY, TEST_STEAM_ID } from './fixtures/steam.ts'
+import { ownedGamesResponse, storeItemsResponse, TEST_KEY, TEST_STEAM_ID } from './fixtures/steam.ts'
 
 const WARFRAME = 230410
 const ORI = 1057090
 const PORTAL = 400
 const NAMELESS = 999999
 const SERVER = 294420
+/** In the store fixture, but not among the Web API's games. */
+const PEAK = 3527290
 
 function app(partial: Partial<ClientApp> & Pick<ClientApp, 'appId' | 'name'>): ClientApp {
   return {
@@ -56,11 +58,22 @@ describe('reading from Steam', () => {
   let storage: MemoryStorage
   let bridge: FakeSteamClientBridge
   let library: LibraryService
+  let http: FakeHttpClient
+  let storeStatus: number
+
+  /** The app IDs of every store lookup so far, one array per request. */
+  const storeLookups = () =>
+    http.requests
+      .filter((url) => url.pathname === '/IStoreBrowseService/GetItems/v1/')
+      .map((url) => (JSON.parse(url.searchParams.get('input_json') ?? '{}') as { ids: { appid: number }[] }).ids.map((id) => id.appid))
 
   beforeEach(async () => {
-    const http = new FakeHttpClient().on((url) =>
-      url.pathname === '/IPlayerService/GetOwnedGames/v1/' ? { status: 200, body: ownedGamesResponse } : undefined,
-    )
+    storeStatus = 200
+    http = new FakeHttpClient().on((url) => {
+      if (url.pathname === '/IPlayerService/GetOwnedGames/v1/') return { status: 200, body: ownedGamesResponse }
+      if (url.pathname === '/IStoreBrowseService/GetItems/v1/') return { status: storeStatus, body: storeItemsResponse }
+      return undefined
+    })
     storage = new MemoryStorage()
     bridge = new FakeSteamClientBridge()
     library = createLibraryService({
@@ -140,6 +153,42 @@ describe('reading from Steam', () => {
 
     expect(entry(1942280)).toMatchObject({ triage: true, steam: { kind: 'game', sharedBy: 191748519, clientOnly: true } })
     expect(entry(714010)).toMatchObject({ triage: true, steam: { sharedBy: null, clientOnly: true } })
+  })
+
+  describe('images of apps only the client lists', () => {
+    const headerOf = async (appId: number) =>
+      (await library.getLibrary())?.entries.find((e) => e.game.appId === appId)?.images.header
+
+    beforeEach(async () => {
+      // The fixture's store answer always includes PEAK, so the setup's refresh stored its images: start without.
+      await storage.delete('library.images.v1')
+      // Borrowed through Family Sharing: the Web API's refresh doesn't know it.
+      bridge.apps.push(app({ appId: PEAK, name: 'PEAK', ownerAccountId: 191748519 }))
+    })
+
+    it('looks them up in the store after a read, once', async () => {
+      const before = storeLookups().length
+      const result = await library.readFromSteam()
+
+      expect(result.imagesResolved).toBe(2) // the fixture always answers for PEAK and Portal
+      expect(storeLookups().slice(before)).toEqual([[SERVER, PEAK]])
+      expect(await headerOf(PEAK)).toContain('store_item_assets/steam/apps/3527290/')
+
+      // The next read asks only for what still has no images (the server isn't in the store).
+      await library.readFromSteam()
+      expect(storeLookups().at(-1)).toEqual([SERVER])
+    })
+
+    it('includes them when a refresh looks up images', async () => {
+      storeStatus = 500
+      await expect(library.readFromSteam()).resolves.toMatchObject({ imagesResolved: null })
+      expect(await headerOf(PEAK)).toBe('https://cdn.cloudflare.steamstatic.com/steam/apps/3527290/header.jpg')
+
+      storeStatus = 200
+      await library.refresh()
+      expect(storeLookups().at(-1)).toEqual(expect.arrayContaining([PEAK, SERVER, WARFRAME]))
+      expect(await headerOf(PEAK)).toContain('store_item_assets')
+    })
   })
 
   it('treats everything as triage before the first read', async () => {

@@ -43,7 +43,7 @@ async function main(args: string[]): Promise<void> {
       console.log(
         imagesResolved === null
           ? 'Image lookup failed; keeping previous image URLs.'
-          : `Resolved store images for ${imagesResolved} of ${snapshot.games.length} games.`,
+          : `Resolved store images for ${imagesResolved} apps.`,
       )
       return
     }

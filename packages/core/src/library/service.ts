@@ -100,6 +100,11 @@ export interface ReadFromSteamResult {
   readonly apps: number
   readonly hidden: number
   readonly collections: number
+  /**
+   * How many apps only the client lists got image URLs from the store (only those without any are asked);
+   * null if the lookup failed.
+   */
+  readonly imagesResolved: number | null
   /** What was read and stored. */
   readonly state: SteamClientState
 }
@@ -122,6 +127,24 @@ export interface LibraryServiceDeps {
 export function createLibraryService({ api, storage, clock = systemClock, bridge }: LibraryServiceDeps) {
   const repo = new LibraryRepository(storage)
 
+  /**
+   * Look up current image URLs for these apps and merge them into the stored ones. Returns how many
+   * resolved, or null if the lookup failed: images are cosmetic, so the previous URLs and the legacy
+   * fallback stay.
+   */
+  async function updateImages(appIds: readonly number[]): Promise<number | null> {
+    if (appIds.length === 0) return 0
+    try {
+      const fresh = await api.getStoreImages(appIds)
+      const merged = new Map(await repo.getImages())
+      for (const [appId, urls] of fresh) merged.set(appId, urls)
+      await repo.saveImages(merged)
+      return fresh.size
+    } catch {
+      return null
+    }
+  }
+
   return {
     /** Parse what the user typed, resolve custom URLs, and remember the profile. */
     async connectProfile(input: string): Promise<SteamId64> {
@@ -136,7 +159,8 @@ export function createLibraryService({ api, storage, clock = systemClock, bridge
 
     /**
      * Fetch the owned games from Steam and replace the local snapshot. Marks are kept.
-     * Then look up current image URLs; a failed lookup doesn't fail the refresh.
+     * Then look up current image URLs, also for the apps only the last client read lists;
+     * a failed lookup doesn't fail the refresh.
      */
     async refresh(): Promise<RefreshResult> {
       const steamId = await repo.getSteamId()
@@ -145,29 +169,29 @@ export function createLibraryService({ api, storage, clock = systemClock, bridge
       const snapshot: LibrarySnapshot = { steamId, fetchedAt: clock.now(), games }
       await repo.saveSnapshot(snapshot)
 
-      let imagesResolved: number | null = null
-      try {
-        const fresh = await api.getStoreImages(games.map((g) => g.appId))
-        const merged = new Map(await repo.getImages())
-        for (const [appId, urls] of fresh) merged.set(appId, urls)
-        await repo.saveImages(merged)
-        imagesResolved = fresh.size
-      } catch {
-        // Images are cosmetic: keep the previous URLs and the legacy fallback.
-      }
+      const webApiIds = new Set(games.map((g) => g.appId))
+      const clientOnly = clientOnlyApps(await repo.getClientSnapshot(), webApiIds)
+      const imagesResolved = await updateImages([...webApiIds, ...clientOnly])
       return { snapshot, imagesResolved }
     },
 
     /**
      * Read apps, hidden status and collections from the running Steam client and store them.
      * Read only. Also asks for the Web API's games the library doesn't list (ended playtests).
+     * Apps only the client lists (Family Sharing, some free licenses) that have no image URLs yet
+     * are looked up in the store: the Web API's refresh doesn't know them.
      */
     async readFromSteam(): Promise<ReadFromSteamResult> {
       if (!bridge) throw new NoSteamClientError()
       const owned = (await repo.getSnapshot())?.games.map((g) => g.appId) ?? []
+      const readAt = clock.now()
       const state = await bridge.readState(owned)
-      await repo.saveClientSnapshot({ ...state, readAt: clock.now() })
-      return { apps: state.apps.length, hidden: state.hidden.length, collections: state.collections.length, state }
+      await repo.saveClientSnapshot({ ...state, readAt })
+
+      const images = await repo.getImages()
+      const missing = clientOnlyApps({ ...state, readAt }, new Set(owned)).filter((id) => !images.has(id))
+      const imagesResolved = await updateImages(missing)
+      return { apps: state.apps.length, hidden: state.hidden.length, collections: state.collections.length, imagesResolved, state }
     },
 
     /** The stored library joined with local marks and the last Steam client read; null until the first refresh. */
@@ -181,7 +205,7 @@ export function createLibraryService({ api, storage, clock = systemClock, bridge
       if (snapshot === null) return null
       const steam = steamInfoLookup(client, accountIdOf(snapshot.steamId))
       const webApiIds = new Set(snapshot.games.map((g) => g.appId))
-      const clientOnly = (client?.apps ?? []).filter((a) => a.inLibrary && !webApiIds.has(a.appId)).map(clientGame)
+      const clientOnly = (client?.apps ?? []).filter((a) => isClientOnly(a, webApiIds)).map(clientGame)
       const entries = [...snapshot.games, ...clientOnly].map((game): LibraryEntry => {
         const info = steam(game.appId, !webApiIds.has(game.appId))
         return {
@@ -253,6 +277,15 @@ function steamInfoLookup(
       sharedBy: app.ownerAccountId !== null && app.ownerAccountId !== ownAccountId ? app.ownerAccountId : null,
     }
   }
+}
+
+/** Apps the library lists that the Web API doesn't return; they become entries of their own. */
+function isClientOnly(app: ClientApp, webApiIds: ReadonlySet<number>): boolean {
+  return app.inLibrary && !webApiIds.has(app.appId)
+}
+
+function clientOnlyApps(client: ClientSnapshot | null, webApiIds: ReadonlySet<number>): number[] {
+  return (client?.apps ?? []).filter((a) => isClientOnly(a, webApiIds)).map((a) => a.appId)
 }
 
 /** An app only the client knows, shaped like a Web API game. */
