@@ -406,9 +406,16 @@ function sortButton(column: SortableColumn, label: string) {
   })
 }
 
+/**
+ * Fixed column widths: the table is virtualized, and with automatic layout the columns would be
+ * sized by whichever rows happen to be rendered, so they would jump while scrolling. Name takes the rest.
+ */
+const width = (w: string) => ({ class: { th: w } })
+
 const columns: TableColumn<Row>[] = [
   {
     id: 'select',
+    meta: width('w-12'),
     header: ({ table: t }) =>
       h(UCheckbox, {
         modelValue: t.getIsSomeRowsSelected() ? 'indeterminate' : t.getIsAllRowsSelected(),
@@ -424,6 +431,7 @@ const columns: TableColumn<Row>[] = [
   },
   {
     id: 'cover',
+    meta: width('w-32'),
     header: '',
     cell: ({ row }) =>
       h('img', {
@@ -441,21 +449,25 @@ const columns: TableColumn<Row>[] = [
   },
   {
     id: 'steam',
+    meta: width('w-40'),
     header: 'Steam',
     cell: ({ row }) => steamBadges(row.original),
   },
   {
     id: 'collections',
+    meta: width('w-64'),
     header: 'Collections',
     cell: ({ row }) => collectionBadges(row.original),
   },
   {
     accessorKey: 'playtimeMinutes',
+    meta: width('w-32'),
     header: ({ column }) => sortButton(column, 'Playtime'),
     cell: ({ row }) => h('span', { class: 'tabular-nums' }, hours(row.original.playtimeMinutes)),
   },
   {
     accessorKey: 'lastPlayedAt',
+    meta: width('w-36'),
     header: ({ column }) => sortButton(column, 'Last played'),
     sortUndefined: 'last',
     cell: ({ row }) => {
@@ -465,6 +477,7 @@ const columns: TableColumn<Row>[] = [
   },
   {
     accessorKey: 'mark',
+    meta: width('w-32'),
     header: 'Mark',
     cell: ({ row }) => {
       const mark = row.original.mark
@@ -561,7 +574,9 @@ const steamReadAgo = computed(() => ago(view.value?.steamReadAt))
         </div>
       </div>
 
-      <!-- Right-click on a row opens its menu (rowItems). Bind @contextmenu, not :on-contextmenu: the prop form replaces
+      <!-- Only the rows in view are rendered (virtualize; rows are about 62 px high), so libraries of several thousand
+           games stay fast. table-fixed keeps the column widths from changing while scrolling.
+           Right-click on a row opens its menu (rowItems). Bind @contextmenu, not :on-contextmenu: the prop form replaces
            UContextMenu's own handler instead of merging with it, and the browser menu shows instead. -->
       <UContextMenu :items="contextItems">
         <UTable
@@ -572,6 +587,8 @@ const steamReadAgo = computed(() => ago(view.value?.steamReadAt))
           :data="rows"
           :columns="columns"
           :loading="loading"
+          :virtualize="{ estimateSize: 62 }"
+          :ui="{ base: 'table-fixed w-full' }"
           sticky
           class="min-h-0 flex-1"
           @select="onRowClick"
