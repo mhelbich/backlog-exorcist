@@ -8,6 +8,10 @@ const loading = ref(false)
 const refreshing = ref(false)
 const readingSteam = ref(false)
 const error = ref<string | null>(null)
+/** Store data being fetched in the background: apps done and due. Null when idle. */
+const enriching = ref<{ done: number; total: number } | null>(null)
+/** Why the last store data fetch stopped early; it's retried on the next load or refresh. */
+const enrichError = ref<string | null>(null)
 
 async function run(flag: Ref<boolean>, task: () => Promise<void>): Promise<boolean> {
   flag.value = true
@@ -25,11 +29,30 @@ async function run(flag: Ref<boolean>, task: () => Promise<void>): Promise<boole
 
 async function load(): Promise<void> {
   if (!inDesktopApp) return
-  await run(loading, async () => {
+  const ok = await run(loading, async () => {
     const [id, current] = await Promise.all([library.getSteamId(), library.getLibrary()])
     steamId.value = id
     view.value = current
   })
+  if (ok) void enrich()
+}
+
+/**
+ * Fetch store data (tags, reviews) for apps without it or with old data, in the background.
+ * Cheap when nothing is due: no requests. Doesn't use `error`, which is for what the user started.
+ */
+async function enrich(): Promise<void> {
+  if (!inDesktopApp || enriching.value !== null || view.value === null) return
+  enriching.value = { done: 0, total: 0 }
+  try {
+    const result = await library.enrich({ onProgress: (done, total) => (enriching.value = { done, total }) })
+    enrichError.value = result.error
+    if (result.fetched > 0 || result.due > 0) view.value = await library.getLibrary()
+  } catch (e) {
+    enrichError.value = errorMessage(e)
+  } finally {
+    enriching.value = null
+  }
 }
 
 export function useLibrary() {
@@ -39,22 +62,31 @@ export function useLibrary() {
     loading: readonly(loading),
     refreshing: readonly(refreshing),
     readingSteam: readonly(readingSteam),
+    enriching: readonly(enriching),
+    enrichError: readonly(enrichError),
     error,
     load,
 
-    /** Fetch from Steam, then reload the local view. */
-    refresh: () =>
-      run(refreshing, async () => {
+    /** Fetch from Steam, then reload the local view; store data for new games follows in the background. */
+    refresh: async () => {
+      const ok = await run(refreshing, async () => {
         await library.refresh()
         view.value = await library.getLibrary()
-      }),
+      })
+      if (ok) void enrich()
+      return ok
+    },
 
     /** Read apps, hidden status and collections from the Steam client (needs debug mode). Read only. */
-    readFromSteam: () =>
-      run(readingSteam, async () => {
+    readFromSteam: async () => {
+      const ok = await run(readingSteam, async () => {
         await library.readFromSteam()
         view.value = await library.getLibrary()
-      }),
+      })
+      // Apps only the client lists may be new: fetch their store data.
+      if (ok) void enrich()
+      return ok
+    },
 
     connectProfile: (input: string) =>
       run(loading, async () => {

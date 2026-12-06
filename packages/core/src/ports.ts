@@ -1,5 +1,6 @@
 import type { GameImageUrls, OwnedGame, SteamId64 } from './domain/game.ts'
 import type { SteamClientState, SteamClientStatus } from './domain/steam-client.ts'
+import type { StoreCategory, StoreDetails } from './domain/store.ts'
 
 /**
  * Ports: the only way core reaches the outside world.
@@ -34,6 +35,10 @@ export interface SteamWebApi {
   getOwnedGames(steamId: SteamId64): Promise<OwnedGame[]>
   /** Current image URLs from the store, batched. Apps the store doesn't know are absent from the map. */
   getStoreImages(appIds: readonly number[]): Promise<Map<number, GameImageUrls>>
+  /** Tags, categories, reviews and basic info from the store, batched. Apps the store doesn't know map to null. */
+  getStoreDetails(appIds: readonly number[]): Promise<Map<number, StoreDetails | null>>
+  /** Display names for tag and category IDs. */
+  getStoreNames(): Promise<{ tags: Map<number, string>; categories: Map<number, StoreCategory> }>
 }
 
 /**

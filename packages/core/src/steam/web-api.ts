@@ -1,4 +1,5 @@
 import { isSteamId64, type GameImageUrls, type OwnedGame } from '../domain/game.ts'
+import { STORE_TAG_COUNT, type StoreCategory, type StoreDetails, type StoreReview, type StoreTag } from '../domain/store.ts'
 import type { HttpClient, HttpResponse, SteamWebApi } from '../ports.ts'
 
 export type SteamApiErrorKind =
@@ -101,6 +102,30 @@ export function createSteamWebApi({ http, apiKey, baseUrl = BASE }: SteamWebApiO
       }
       return images
     },
+
+    async getStoreDetails(appIds) {
+      const details = new Map<number, StoreDetails | null>()
+      for (let start = 0; start < appIds.length; start += STORE_ITEMS_BATCH) {
+        const batch = appIds.slice(start, start + STORE_ITEMS_BATCH)
+        const body = await call('/IStoreBrowseService/GetItems/v1/', {
+          input_json: JSON.stringify({
+            ids: batch.map((appid) => ({ appid })),
+            context: { language: 'english', country_code: 'US' },
+            data_request: { include_tag_count: STORE_TAG_COUNT, include_basic_info: true, include_reviews: true, include_release: true },
+          }),
+        })
+        for (const [appId, value] of parseStoreDetails(body)) details.set(appId, value)
+      }
+      return details
+    },
+
+    async getStoreNames() {
+      const [tagList, categoryList] = await Promise.all([
+        call('/IStoreService/GetTagList/v1/', { language: 'english' }),
+        call('/IStoreBrowseService/GetStoreCategories/v1/', { language: 'english' }),
+      ])
+      return { tags: parseTagList(tagList), categories: parseStoreCategories(categoryList) }
+    },
   }
 }
 
@@ -168,6 +193,96 @@ export function parseStoreImages(body: unknown): Map<number, GameImageUrls> {
     images.set(appId, { header, capsule: url(field(assets, 'library_capsule')) })
   }
   return images
+}
+
+/**
+ * Exported for tests with recorded responses. Every asked-for app is in the answer: apps the store
+ * doesn't know (delisted, test builds) come with `success` other than 1 and `appid: 0`, so items are
+ * keyed by `id`, and they map to null.
+ */
+export function parseStoreDetails(body: unknown): Map<number, StoreDetails | null> {
+  const items = field(field(body, 'response'), 'store_items')
+  if (!Array.isArray(items)) throw invalid('GetItems', 'store_items is not an array')
+  const details = new Map<number, StoreDetails | null>()
+  for (const item of items) {
+    const id = field(item, 'id')
+    if (typeof id !== 'number' || !Number.isInteger(id) || id <= 0) continue
+    details.set(id, field(item, 'success') === 1 ? parseItemDetails(item) : null)
+  }
+  return details
+}
+
+function parseItemDetails(item: unknown): StoreDetails {
+  const basic = field(item, 'basic_info')
+  const description = field(basic, 'short_description')
+  const released = field(field(item, 'release'), 'steam_release_date')
+  return {
+    tags: arrayOf(field(item, 'tags'))
+      .map((t): StoreTag | null => {
+        const id = field(t, 'tagid')
+        return isId(id) ? { id, weight: numberOr(field(t, 'weight'), 0) } : null
+      })
+      .filter((t) => t !== null)
+      .slice(0, STORE_TAG_COUNT),
+    categories: (['supported_player_categoryids', 'feature_categoryids', 'controller_categoryids'] as const).flatMap((key) =>
+      arrayOf(field(field(item, 'categories'), key)).filter(isId),
+    ),
+    review: parseReview(field(field(item, 'reviews'), 'summary_filtered')),
+    developers: names(field(basic, 'developers')),
+    publishers: names(field(basic, 'publishers')),
+    releasedAt: typeof released === 'number' && released > 0 ? new Date(released * 1000) : null,
+    free: field(item, 'is_free') === true,
+    description: typeof description === 'string' && description.trim() !== '' ? description.trim() : null,
+  }
+}
+
+function parseReview(summary: unknown): StoreReview | null {
+  const count = field(summary, 'review_count')
+  const percent = field(summary, 'percent_positive')
+  if (typeof count !== 'number' || typeof percent !== 'number' || count <= 0) return null
+  const label = field(summary, 'review_score_label')
+  return { percent, count, score: numberOr(field(summary, 'review_score'), 0), label: typeof label === 'string' ? label : '' }
+}
+
+/** Names from `[{ name: ... }]`, as GetItems lists developers and publishers. */
+function names(value: unknown): string[] {
+  return arrayOf(value)
+    .map((v) => field(v, 'name'))
+    .filter((n): n is string => typeof n === 'string' && n.trim() !== '')
+}
+
+/** Exported for tests. IStoreService/GetTagList: `{ response: { tags: [{ tagid, name }] } }`. */
+export function parseTagList(body: unknown): Map<number, string> {
+  const tags = field(field(body, 'response'), 'tags')
+  if (!Array.isArray(tags)) throw invalid('GetTagList', 'tags is not an array')
+  const result = new Map<number, string>()
+  for (const tag of tags) {
+    const id = field(tag, 'tagid')
+    const name = field(tag, 'name')
+    if (isId(id) && typeof name === 'string' && name !== '') result.set(id, name)
+  }
+  return result
+}
+
+/** Exported for tests. IStoreBrowseService/GetStoreCategories: `{ response: { categories: [{ categoryid, type, display_name }] } }`. */
+export function parseStoreCategories(body: unknown): Map<number, StoreCategory> {
+  const categories = field(field(body, 'response'), 'categories')
+  if (!Array.isArray(categories)) throw invalid('GetStoreCategories', 'categories is not an array')
+  const result = new Map<number, StoreCategory>()
+  for (const category of categories) {
+    const id = field(category, 'categoryid')
+    const name = field(category, 'display_name')
+    if (isId(id) && typeof name === 'string' && name !== '') result.set(id, { name, type: numberOr(field(category, 'type'), 0) })
+  }
+  return result
+}
+
+function arrayOf(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : []
+}
+
+function isId(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0
 }
 
 /** Hashed asset paths look like `<hex>/header.jpg`; anything else is ignored. */

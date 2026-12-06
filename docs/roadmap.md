@@ -41,7 +41,7 @@ Decided in [ADR 0012](adr/0012-steam-is-the-source-of-truth-for-organization.md)
 ## Slice 3: enrichment, scoring, triage
 
 - [x] Library table virtualization (found in the storage reassessment): `UTable`'s `virtualize` renders only the rows in view, with fixed column widths so they don't jump while scrolling. On a 12x library (6,036 rows) the page opens in about 0.5 s instead of 12 s, clearing a search takes 0.13 s instead of 11.8 s, and scrolling stays at about 60 fps.
-- Store data and review enrichment, in its own keys with a fetch time per app: client overviews already carry review scores and purchase times; extend GetItems for tags and categories
+- [x] Store data enrichment: tags, categories, review summary, developers, publishers, release date and short description per app from GetItems, plus tag and category names (`store.details.v1`, `store.names.v1`, separate from the snapshot). Fetched in the background after loading, Refresh and Read from Steam, only for apps without data or with data older than 7 days: 685 apps in 14 requests, a few seconds. The library shows the top tags under each name, a sortable Reviews column and a tag filter; `pnpm bx enrich` does the same from the CLI.
 - Junk scoring from the signals in [steam-integration.md](steam-integration.md#junk-signals), including purchases at the same second (bundles)
 - Card triage mode, keyboard-driven: left = junk, right = keep, up = play next, down = completed. Same data as the table.
 

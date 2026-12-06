@@ -12,6 +12,7 @@ const USAGE = `Usage: pnpm bx <command>
 
   connect <profile>        Steam profile URL, custom URL name or SteamID64
   refresh                  Fetch owned games from Steam
+  enrich [--max-age DAYS]  Fetch store data (tags, reviews) for games without it or older than DAYS (default 7)
   summary                  Counts by playtime and mark
   list [never|under-1h|played|${MARKS.join('|')}] [--limit N]
   mark <${MARKS.join('|')}|clear> <appId...>
@@ -47,6 +48,22 @@ async function main(args: string[]): Promise<void> {
       )
       return
     }
+    case 'enrich': {
+      const maxAgeAt = rest.indexOf('--max-age')
+      const maxAgeDays = maxAgeAt >= 0 ? Number(rest[maxAgeAt + 1]) : undefined
+      if (maxAgeDays !== undefined && !(maxAgeDays >= 0)) throw new Error('--max-age needs a number of days.')
+      const started = Date.now()
+      const result = await service.enrich({
+        ...(maxAgeDays === undefined ? {} : { maxAgeDays }),
+        onProgress: (done, total) => process.stdout.write(`\r  ${done} of ${total}`),
+      })
+      process.stdout.write('\n')
+      console.log(
+        `Fetched store data for ${result.fetched} of ${result.due} due apps (${result.unknown} unknown to the store) in ${((Date.now() - started) / 1000).toFixed(1)} s.`,
+      )
+      if (result.error !== null) console.log(`Stopped early: ${result.error}`)
+      return
+    }
     case 'summary': {
       const view = await requireLibrary()
       const { summary: s } = view
@@ -69,7 +86,9 @@ async function main(args: string[]): Promise<void> {
       const matches = (e: LibraryEntry) => filter === undefined || e.bucket === filter || e.mark === filter
       const rows = view.entries.filter(matches).toSorted((a, b) => b.game.playtimeMinutes - a.game.playtimeMinutes)
       for (const e of rows.slice(0, limit)) {
-        console.log(`${String(e.game.appId).padStart(8)} ${hours(e.game.playtimeMinutes)} h  ${(e.mark ?? '').padEnd(9)} ${e.game.name}`)
+        const review = e.store?.review ? `${e.store.review.percent}%`.padStart(4) : '    '
+        const tags = e.store?.tags.slice(0, 3).join(', ') ?? ''
+        console.log(`${String(e.game.appId).padStart(8)} ${hours(e.game.playtimeMinutes)} h ${review}  ${(e.mark ?? '').padEnd(9)} ${e.game.name}${tags ? `  (${tags})` : ''}`)
       }
       console.log(`(${Math.min(limit, rows.length)} of ${rows.length})`)
       return

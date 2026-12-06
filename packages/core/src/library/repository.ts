@@ -1,6 +1,7 @@
 import { isSteamId64, type GameImageUrls, type OwnedGame, type SteamId64 } from '../domain/game.ts'
 import { isMark, type Mark, type MarkMap } from '../domain/mark.ts'
 import type { ClientApp, ClientSnapshot, SteamClientCollection } from '../domain/steam-client.ts'
+import type { StoreCategory, StoreDetails, StoreNames, StoreRecord, StoreRecords, StoreReview } from '../domain/store.ts'
 import type { KeyValueStorage } from '../ports.ts'
 import { isRecord, safeJson } from '../util/json.ts'
 
@@ -16,6 +17,9 @@ const KEYS = {
   marks: 'library.marks.v1',
   images: 'library.images.v1',
   client: 'steam.client.v1',
+  /** Store data per app, with its fetch time; separate from the snapshot so a refresh doesn't rewrite it (ADR 0011). */
+  storeDetails: 'store.details.v1',
+  storeNames: 'store.names.v1',
 } as const
 
 /** Serializes core state into a KeyValueStorage. Corrupt entries read as "absent" rather than crashing the app. */
@@ -111,6 +115,59 @@ export class LibraryRepository {
     await this.#storage.set(KEYS.client, JSON.stringify({ ...snapshot, readAt: snapshot.readAt.toISOString() }))
   }
 
+  async getStoreRecords(): Promise<Map<number, StoreRecord>> {
+    const parsed = safeJson(await this.#storage.get(KEYS.storeDetails))
+    const records = new Map<number, StoreRecord>()
+    if (!isRecord(parsed)) return records
+    for (const [appId, value] of Object.entries(parsed)) {
+      const id = Number(appId)
+      if (!isId(id) || !isRecord(value) || typeof value['fetchedAt'] !== 'string') continue
+      const fetchedAt = new Date(value['fetchedAt'])
+      if (Number.isNaN(fetchedAt.getTime())) continue
+      const details = value['details']
+      if (details === null) records.set(id, { fetchedAt, details: null })
+      else if (isRecord(details)) records.set(id, { fetchedAt, details: reviveStoreDetails(details) })
+    }
+    return records
+  }
+
+  async saveStoreRecords(records: StoreRecords): Promise<void> {
+    const out: Record<number, unknown> = {}
+    for (const [appId, { fetchedAt, details }] of records) {
+      out[appId] = {
+        fetchedAt: fetchedAt.toISOString(),
+        details: details === null ? null : { ...details, releasedAt: details.releasedAt?.toISOString() ?? null },
+      }
+    }
+    await this.#storage.set(KEYS.storeDetails, JSON.stringify(out))
+  }
+
+  async getStoreNames(): Promise<StoreNames | null> {
+    const parsed = safeJson(await this.#storage.get(KEYS.storeNames))
+    if (!isRecord(parsed) || typeof parsed['fetchedAt'] !== 'string') return null
+    const { tags, categories } = parsed
+    if (!isRecord(tags) || !isRecord(categories)) return null
+    const tagNames = new Map<number, string>()
+    for (const [id, name] of Object.entries(tags)) if (isId(Number(id)) && typeof name === 'string') tagNames.set(Number(id), name)
+    const categoryNames = new Map<number, StoreCategory>()
+    for (const [id, value] of Object.entries(categories)) {
+      if (!isId(Number(id)) || !isRecord(value) || typeof value['name'] !== 'string') continue
+      categoryNames.set(Number(id), { name: value['name'], type: numberOrNull(value['type']) ?? 0 })
+    }
+    return { fetchedAt: new Date(parsed['fetchedAt']), tags: tagNames, categories: categoryNames }
+  }
+
+  async saveStoreNames(names: StoreNames): Promise<void> {
+    await this.#storage.set(
+      KEYS.storeNames,
+      JSON.stringify({
+        fetchedAt: names.fetchedAt.toISOString(),
+        tags: Object.fromEntries(names.tags),
+        categories: Object.fromEntries(names.categories),
+      }),
+    )
+  }
+
   async clear(): Promise<void> {
     await Promise.all(Object.values(KEYS).map((key) => this.#storage.delete(key)))
   }
@@ -134,6 +191,34 @@ function isId(value: unknown): value is number {
 
 function numberOrNull(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null
+}
+
+function strings(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : []
+}
+
+function reviveStoreDetails(raw: Record<string, unknown>): StoreDetails {
+  const { tags, categories, review, releasedAt, description } = raw
+  return {
+    tags: (Array.isArray(tags) ? tags : [])
+      .filter(isRecord)
+      .filter((t) => isId(t['id']))
+      .map((t) => ({ id: t['id'] as number, weight: numberOrNull(t['weight']) ?? 0 })),
+    categories: Array.isArray(categories) ? categories.filter(isId) : [],
+    review: isRecord(review) ? reviveReview(review) : null,
+    developers: strings(raw['developers']),
+    publishers: strings(raw['publishers']),
+    releasedAt: typeof releasedAt === 'string' ? new Date(releasedAt) : null,
+    free: raw['free'] === true,
+    description: typeof description === 'string' ? description : null,
+  }
+}
+
+function reviveReview(raw: Record<string, unknown>): StoreReview | null {
+  const percent = numberOrNull(raw['percent'])
+  const count = numberOrNull(raw['count'])
+  if (percent === null || count === null) return null
+  return { percent, count, score: numberOrNull(raw['score']) ?? 0, label: typeof raw['label'] === 'string' ? raw['label'] : '' }
 }
 
 function reviveCollection(raw: Record<string, unknown>): SteamClientCollection | null {

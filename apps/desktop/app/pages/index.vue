@@ -1,5 +1,12 @@
 <script setup lang="ts">
-import { queuedCollectionNames, type AppKind, type Mark, type PendingChange, type PlaytimeBucket } from '@backlog-exorcist/core'
+import {
+  queuedCollectionNames,
+  type AppKind,
+  type Mark,
+  type PendingChange,
+  type PlaytimeBucket,
+  type StoreReview,
+} from '@backlog-exorcist/core'
 import type { DropdownMenuItem, TableColumn } from '@nuxt/ui'
 import { errorMessage, inDesktopApp, openGameInSteam } from '~/lib/services'
 import { kindLabels } from '~/lib/labels'
@@ -23,6 +30,9 @@ interface Row {
   pendingHidden: boolean | null
   pendingAdd: readonly string[]
   pendingRemove: readonly string[]
+  /** Store tags, the most voted first; empty until store data was fetched. */
+  tags: readonly string[]
+  review: StoreReview | null
 }
 
 const UButton = resolveComponent('UButton')
@@ -30,7 +40,8 @@ const UCheckbox = resolveComponent('UCheckbox')
 const UBadge = resolveComponent('UBadge')
 const toast = useToast()
 
-const { view, steamId, loading, refreshing, readingSteam, error, load, refresh, readFromSteam, setMark } = useLibrary()
+const { view, steamId, loading, refreshing, readingSteam, enriching, enrichError, error, load, refresh, readFromSteam, setMark } =
+  useLibrary()
 onMounted(load)
 const { byApp, edits, queue } = usePendingChanges()
 
@@ -44,6 +55,8 @@ const markFilter = ref<MarkFilter>('all')
 const showFilter = ref<ShowFilter>('triage')
 /** 'all', 'none' (games in no collection) or 'c:<name>'. Select items need non-empty values, and the prefix keeps names apart from the two options. */
 const collectionFilter = ref('all')
+/** Games must have all of these store tags. */
+const tagFilter = ref<string[]>([])
 const showItems = [
   { label: 'Games to triage', value: 'triage' },
   { label: 'All apps', value: 'all' },
@@ -84,6 +97,16 @@ function inCollection(row: Row): boolean {
   if (collectionFilter.value === 'none') return row.collections.length === 0
   return row.collections.includes(collectionFilter.value.slice(2))
 }
+/** Tags of the games in the library, the most common first, with how many games have them. */
+const tagItems = computed(() => {
+  const counts = new Map<string, number>()
+  for (const e of view.value?.entries ?? []) for (const tag of e.store?.tags ?? []) counts.set(tag, (counts.get(tag) ?? 0) + 1)
+  return [...counts]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .map(([tag, count]) => ({ label: `${tag} (${count})`, value: tag }))
+})
+const hasTags = (row: Row) => tagFilter.value.every((tag) => row.tags.includes(tag))
+
 const bucketItems = [
   { label: 'All playtime', value: 'all' },
   { label: 'Never played', value: 'never' },
@@ -122,9 +145,11 @@ const rows = computed<Row[]>(() =>
         pendingHidden: pending?.hidden ?? null,
         pendingAdd: pending?.add ?? [],
         pendingRemove: pending?.remove ?? [],
+        tags: e.store?.tags ?? [],
+        review: e.store?.review ?? null,
       }
     })
-    .filter((row) => shown(row) && inCollection(row)),
+    .filter((row) => shown(row) && inCollection(row) && hasTags(row)),
 )
 
 // ---- selection -----------------------------------------------------------
@@ -143,7 +168,7 @@ interface TableHandle {
 }
 const table = useTemplateRef<TableHandle>('table')
 const rowSelection = ref<Record<string, boolean>>({})
-watch([bucketFilter, markFilter, showFilter, collectionFilter, search], () => (rowSelection.value = {}))
+watch([bucketFilter, markFilter, showFilter, collectionFilter, tagFilter, search], () => (rowSelection.value = {}))
 const selectedIds = computed<number[]>(() => {
   void rowSelection.value // re-evaluate when the selection changes
   return table.value?.tableApi?.getSelectedRowModel().rows.map((r) => r.original.appId) ?? []
@@ -390,6 +415,22 @@ function collectionBadges(row: Row) {
   ])
 }
 
+/**
+ * Review share, colored like Steam's wording: Mostly Positive and up (score 6 to 9), Mixed (5),
+ * Mostly Negative and down (1 to 4); muted with too few reviews to score (0).
+ */
+function reviewCell(review: StoreReview | null) {
+  if (review === null) return h('span', { class: 'text-muted' }, '—')
+  const color =
+    review.score === 0 ? 'text-muted' : review.score >= 6 ? 'text-success' : review.score === 5 ? 'text-warning' : 'text-error'
+  const count = compactNumber.format(review.count)
+  return h('span', { class: 'tabular-nums', title: `${review.label || 'Too few reviews to score'}: ${review.count.toLocaleString()} reviews` }, [
+    h('span', { class: `font-medium ${color}` }, `${review.percent}%`),
+    h('span', { class: 'ms-1.5 text-xs text-muted' }, count),
+  ])
+}
+const compactNumber = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 })
+
 interface SortableColumn {
   getIsSorted(): false | 'asc' | 'desc'
   toggleSorting(desc?: boolean): void
@@ -445,23 +486,38 @@ const columns: TableColumn<Row>[] = [
   {
     accessorKey: 'name',
     header: ({ column }) => sortButton(column, 'Name'),
-    cell: ({ row }) => h('span', { class: 'font-medium' }, row.original.name),
+    // Name, and the top store tags below it.
+    cell: ({ row }) => {
+      const { name, tags } = row.original
+      return h('div', { class: 'min-w-0' }, [
+        h('div', { class: 'truncate font-medium', title: name }, name),
+        tags.length > 0 ? h('div', { class: 'truncate text-xs text-muted', title: tags.join(', ') }, tags.slice(0, 4).join(' · ')) : null,
+      ])
+    },
+  },
+  {
+    id: 'reviews',
+    meta: width('w-28'),
+    accessorFn: (row) => row.review?.percent,
+    sortUndefined: 'last',
+    header: ({ column }) => sortButton(column, 'Reviews'),
+    cell: ({ row }) => reviewCell(row.original.review),
   },
   {
     id: 'steam',
-    meta: width('w-40'),
+    meta: width('w-36'),
     header: 'Steam',
     cell: ({ row }) => steamBadges(row.original),
   },
   {
     id: 'collections',
-    meta: width('w-64'),
+    meta: width('w-56'),
     header: 'Collections',
     cell: ({ row }) => collectionBadges(row.original),
   },
   {
     accessorKey: 'playtimeMinutes',
-    meta: width('w-32'),
+    meta: width('w-28'),
     header: ({ column }) => sortButton(column, 'Playtime'),
     cell: ({ row }) => h('span', { class: 'tabular-nums' }, hours(row.original.playtimeMinutes)),
   },
@@ -477,7 +533,7 @@ const columns: TableColumn<Row>[] = [
   },
   {
     accessorKey: 'mark',
-    meta: width('w-32'),
+    meta: width('w-28'),
     header: 'Mark',
     cell: ({ row }) => {
       const mark = row.original.mark
@@ -539,7 +595,14 @@ const steamReadAgo = computed(() => ago(view.value?.steamReadAt))
         <UBadge color="error" variant="subtle">junk {{ view.summary.byMark.junk }}</UBadge>
         <UBadge color="info" variant="subtle">play next {{ view.summary.byMark['play-next'] }}</UBadge>
         <UBadge color="warning" variant="subtle">completed {{ view.summary.byMark.completed }}</UBadge>
-        <span class="ml-auto text-muted">fetched {{ fetchedAgo }}</span>
+        <span v-if="enriching" class="ml-auto flex items-center gap-1.5 text-muted">
+          <UIcon name="i-lucide-loader-circle" class="size-4 animate-spin" />
+          Store data {{ enriching.done }} of {{ enriching.total }}
+        </span>
+        <UTooltip v-else-if="enrichError" :text="`Store data: ${enrichError} It's tried again on the next refresh.`">
+          <UBadge class="ml-auto" color="warning" variant="subtle" icon="i-lucide-triangle-alert">Store data incomplete</UBadge>
+        </UTooltip>
+        <span :class="enriching || enrichError ? 'text-muted' : 'ml-auto text-muted'">fetched {{ fetchedAgo }}</span>
         <UButton size="sm" variant="outline" color="neutral" icon="i-lucide-refresh-cw" :loading="refreshing" @click="refresh">
           Refresh
         </UButton>
@@ -558,6 +621,17 @@ const steamReadAgo = computed(() => ago(view.value?.steamReadAt))
         <USelect v-model="markFilter" :items="markItems" class="w-36" />
         <USelect v-model="showFilter" :items="showItems" class="w-52" />
         <USelect v-if="view.steamReadAt" v-model="collectionFilter" :items="collectionItems" class="w-44" />
+        <USelectMenu
+          v-if="tagItems.length > 0"
+          v-model="tagFilter"
+          :items="tagItems"
+          value-key="value"
+          multiple
+          icon="i-lucide-tags"
+          placeholder="Tags"
+          :search-input="{ placeholder: 'Filter tags' }"
+          class="w-56"
+        />
         <span class="text-sm text-muted">{{ shownCount }} shown · right-click a game for more</span>
         <div v-if="selectedIds.length > 0" class="ml-auto flex items-center gap-2">
           <span class="text-sm">{{ selectedIds.length }} selected</span>

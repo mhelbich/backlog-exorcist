@@ -18,6 +18,15 @@ import {
   type SteamClientState,
 } from '../domain/steam-client.ts'
 import { parseProfileInput } from '../domain/profile-input.ts'
+import {
+  CATEGORY_TYPE,
+  isStale,
+  namesNeeded,
+  type StoreNames,
+  type StoreRecord,
+  type StoreReview,
+} from '../domain/store.ts'
+import { STORE_ITEMS_BATCH } from '../steam/web-api.ts'
 import { systemClock, type Clock, type KeyValueStorage, type SteamClientBridge, type SteamWebApi } from '../ports.ts'
 import { LibraryRepository, type LibrarySnapshot } from './repository.ts'
 
@@ -42,6 +51,25 @@ export interface LibraryEntry {
   readonly steam: SteamInfo | null
   /** Whether the game belongs in triage: a real game that Steam lists, Family Sharing included. Tools, playtests and the like don't. */
   readonly triage: boolean
+  /** Store data (tags, reviews, ...); null until it was fetched, or when the store doesn't know the app. */
+  readonly store: StoreInfo | null
+}
+
+/** An app's store data with tag and category names resolved. IDs without a known name are left out. */
+export interface StoreInfo {
+  readonly fetchedAt: Date
+  /** Tag names, the most voted first. */
+  readonly tags: readonly string[]
+  /** Single-player, Multi-player, Co-op and the like. */
+  readonly playerModes: readonly string[]
+  /** Other categories: Steam features (achievements, cloud, ...) and controller support. */
+  readonly features: readonly string[]
+  readonly review: StoreReview | null
+  readonly developers: readonly string[]
+  readonly publishers: readonly string[]
+  readonly releasedAt: Date | null
+  readonly free: boolean
+  readonly description: string | null
 }
 
 export interface SteamInfo {
@@ -83,6 +111,25 @@ export interface LibraryView {
   readonly collections: readonly CollectionInfo[]
   /** Counts over the triage entries only. */
   readonly summary: LibrarySummary
+  /** Entries whose store data was never fetched (enrich() fills them in). */
+  readonly storeMissing: number
+}
+
+export interface EnrichOptions {
+  /** Records at least this old are fetched again; default STORE_DETAILS_MAX_AGE_DAYS. */
+  readonly maxAgeDays?: number
+  /** Called before the first request and after each one. */
+  readonly onProgress?: (done: number, total: number) => void
+}
+
+export interface EnrichResult {
+  /** Apps whose store data was missing or stale. */
+  readonly due: number
+  readonly fetched: number
+  /** Of the fetched apps, how many the store doesn't know. */
+  readonly unknown: number
+  /** Why it stopped early or the names failed; what was fetched until then is kept. Null when all went well. */
+  readonly error: string | null
 }
 
 export interface CollectionInfo {
@@ -194,13 +241,73 @@ export function createLibraryService({ api, storage, clock = systemClock, bridge
       return { apps: state.apps.length, hidden: state.hidden.length, collections: state.collections.length, imagesResolved, state }
     },
 
+    /**
+     * Fetch store data (tags, categories, reviews, basic info) for every app in the library whose
+     * record is missing or at least `maxAgeDays` old, one request per batch of apps, then the tag and
+     * category names if needed. Progress is saved along the way; a failure stops the run but keeps
+     * what was fetched and is reported in the result rather than thrown.
+     */
+    async enrich({ maxAgeDays, onProgress }: EnrichOptions = {}): Promise<EnrichResult> {
+      const [snapshot, client, stored] = await Promise.all([repo.getSnapshot(), repo.getClientSnapshot(), repo.getStoreRecords()])
+      if (snapshot === null) return { due: 0, fetched: 0, unknown: 0, error: null }
+      const webApiIds = new Set(snapshot.games.map((g) => g.appId))
+      const records = new Map(stored)
+      const now = clock.now()
+      const due = [...webApiIds, ...clientOnlyApps(client, webApiIds)].filter((id) => isStale(records.get(id), now, maxAgeDays))
+
+      let fetched = 0
+      let unknown = 0
+      let error: string | null = null
+      let unsaved = 0
+      onProgress?.(0, due.length)
+      for (let start = 0; start < due.length; start += STORE_ITEMS_BATCH) {
+        const batch = due.slice(start, start + STORE_ITEMS_BATCH)
+        let answer: Map<number, StoreRecord['details']>
+        try {
+          answer = await api.getStoreDetails(batch)
+        } catch (e) {
+          error = e instanceof Error ? e.message : 'The store lookup failed.'
+          break
+        }
+        const fetchedAt = clock.now()
+        for (const id of batch) {
+          // Apps missing from the answer are asked about again next time.
+          if (!answer.has(id)) continue
+          const details = answer.get(id) ?? null
+          records.set(id, { fetchedAt, details })
+          fetched += 1
+          if (details === null) unknown += 1
+        }
+        unsaved += 1
+        // Each save rewrites the whole value, so save every few batches rather than after each.
+        if (unsaved >= 10) {
+          await repo.saveStoreRecords(records)
+          unsaved = 0
+        }
+        onProgress?.(Math.min(start + STORE_ITEMS_BATCH, due.length), due.length)
+      }
+      if (unsaved > 0) await repo.saveStoreRecords(records)
+
+      try {
+        if (namesNeeded(await repo.getStoreNames(), records, clock.now())) {
+          const { tags, categories } = await api.getStoreNames()
+          await repo.saveStoreNames({ fetchedAt: clock.now(), tags, categories })
+        }
+      } catch (e) {
+        error ??= e instanceof Error ? e.message : 'The tag names could not be fetched.'
+      }
+      return { due: due.length, fetched, unknown, error }
+    },
+
     /** The stored library joined with local marks and the last Steam client read; null until the first refresh. */
     async getLibrary(): Promise<LibraryView | null> {
-      const [snapshot, marks, images, client] = await Promise.all([
+      const [snapshot, marks, images, client, storeRecords, storeNames] = await Promise.all([
         repo.getSnapshot(),
         repo.getMarks(),
         repo.getImages(),
         repo.getClientSnapshot(),
+        repo.getStoreRecords(),
+        repo.getStoreNames(),
       ])
       if (snapshot === null) return null
       const steam = steamInfoLookup(client, accountIdOf(snapshot.steamId))
@@ -215,6 +322,7 @@ export function createLibraryService({ api, storage, clock = systemClock, bridge
           images: images.get(game.appId) ?? legacyImageUrls(game.appId),
           steam: info,
           triage: info === null || (info.inLibrary && info.kind === 'game'),
+          store: storeInfo(storeRecords.get(game.appId), storeNames),
         }
       })
       return {
@@ -230,6 +338,7 @@ export function createLibraryService({ api, storage, clock = systemClock, bridge
           size: c.appIds.length,
         })),
         summary: summarize(entries.filter((e) => e.triage)),
+        storeMissing: entries.filter((e) => !storeRecords.has(e.game.appId)).length,
       }
     },
 
@@ -276,6 +385,24 @@ function steamInfoLookup(
       clientOnly,
       sharedBy: app.ownerAccountId !== null && app.ownerAccountId !== ownAccountId ? app.ownerAccountId : null,
     }
+  }
+}
+
+function storeInfo(record: StoreRecord | undefined, names: StoreNames | null): StoreInfo | null {
+  if (record?.details == null) return null
+  const d = record.details
+  const categories = d.categories.map((id) => names?.categories.get(id)).filter((c) => c !== undefined)
+  return {
+    fetchedAt: record.fetchedAt,
+    tags: d.tags.map((t) => names?.tags.get(t.id)).filter((name) => name !== undefined),
+    playerModes: categories.filter((c) => c.type === CATEGORY_TYPE.playerMode).map((c) => c.name),
+    features: categories.filter((c) => c.type !== CATEGORY_TYPE.playerMode).map((c) => c.name),
+    review: d.review,
+    developers: d.developers,
+    publishers: d.publishers,
+    releasedAt: d.releasedAt,
+    free: d.free,
+    description: d.description,
   }
 }
 

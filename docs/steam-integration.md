@@ -8,7 +8,9 @@ What's known about getting data into and out of Steam. Decisions based on these 
 |---|---|---|
 | `IPlayerService/GetOwnedGames/v1` | Owned games and playtime | Needs `include_appinfo=1` for names and icons. With private "Game details", it returns HTTP 200 with `{"response":{}}`. |
 | `ISteamUser/ResolveVanityURL/v1` | Custom URL name to SteamID64 | `success: 1` = found, `42` = no match |
-| `IStoreBrowseService/GetItems/v1` | Image URLs (built), later reviews, tags, categories | No key needed. Takes `input_json` with up to 50 app IDs per request here. `include_assets` returns `asset_url_format` plus hashed file names. Delisted apps come back without assets. |
+| `IStoreBrowseService/GetItems/v1` | Image URLs, and store data: tags, categories, reviews, basic info, release date | No key needed. Takes `input_json` with up to 50 app IDs per request here. `include_assets` returns `asset_url_format` plus hashed file names. `include_tag_count: 20` returns `tags` (`tagid`, `weight`, sorted by weight); `include_basic_info` returns `categories` (player, feature and controller category IDs), `basic_info` (developers, publishers, `short_description`) and `is_free`; `include_reviews` returns `reviews.summary_filtered` (`review_count`, `percent_positive`, `review_score` 1 to 9, `review_score_label`); `include_release` returns `release.steam_release_date`. About 2.5 KB per app. **Apps the store doesn't know come back with `success: 15` and `appid: 0`**: key the answer by `id`. |
+| `IStoreService/GetTagList/v1` | Tag names | No key needed. `language=english`; 446 tags (2026-12-06), with a `version_hash`. |
+| `IStoreBrowseService/GetStoreCategories/v1` | Category names | No key needed. `language=english`; 72 categories with `type`: 1 player modes, 2 features, 3 controller support. |
 | Store `appdetails`, `appreviews` (public, no key) | Fallback for enrichment | One app per request and strictly rate limited; prefer GetItems |
 
 - The key goes in the query string, so URLs must never be logged ([ADR 0006](adr/0006-api-key-never-logged.md)).
@@ -70,7 +72,7 @@ For scoring in slice 2:
 
 - How the game was acquired: giveaway, bundle, free license
 - Bundle history: number of bundles from the IsThereAnyDeal API
-- Steam review percentage, weighted by review count
+- Steam review percentage, weighted by review count (stored per app since the enrichment, `store.details.v1`)
 - The user's own pattern: played briefly long ago, then dropped
 - Overlap between the game's tags and the tags of the most-played games
 - HowLongToBeat length (also for the "what to play tonight" picker)
