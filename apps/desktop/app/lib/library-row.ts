@@ -1,4 +1,4 @@
-import type { AchievementSummary, AppKind, LibraryEntry, Mark, PlaytimeBucket, StoreReview } from '@backlog-exorcist/core'
+import { statusesOf, type AchievementSummary, type AppKind, type LibraryEntry, type Mark, type PlaytimeBucket, type ResolvedStatus, type StoreReview } from '@backlog-exorcist/core'
 
 /** One library table row: a library entry with its queued Steam changes, flattened for display. */
 export interface Row {
@@ -27,6 +27,8 @@ export interface Row {
   metacritic: number | null
   /** Null when the game has no achievements or they weren't checked yet. */
   achievements: AchievementSummary | null
+  /** Status keys (ADR 0017), queued changes included: none, one, or several when Steam has it in more than one. */
+  statuses: readonly string[]
 }
 
 export interface PendingForApp {
@@ -35,7 +37,9 @@ export interface PendingForApp {
   remove: readonly string[]
 }
 
-export function toRow(e: LibraryEntry, pending: PendingForApp | undefined): Row {
+export function toRow(e: LibraryEntry, pending: PendingForApp | undefined, statuses: readonly ResolvedStatus[]): Row {
+  const collections = e.steam?.collections ?? []
+  const membership = { collections, pendingAdd: pending?.add ?? [], pendingRemove: pending?.remove ?? [] }
   return {
     appId: e.game.appId,
     name: e.game.name,
@@ -47,7 +51,7 @@ export function toRow(e: LibraryEntry, pending: PendingForApp | undefined): Row 
     kind: e.steam?.kind ?? null,
     hidden: e.steam?.hidden ?? false,
     inLibrary: e.steam?.inLibrary ?? true,
-    collections: e.steam?.collections ?? [],
+    collections,
     shared: e.steam?.sharedBy != null,
     triage: e.triage,
     pendingHidden: pending?.hidden ?? null,
@@ -57,6 +61,7 @@ export function toRow(e: LibraryEntry, pending: PendingForApp | undefined): Row 
     review: e.store?.review ?? null,
     metacritic: e.steam?.metacriticScore ?? null,
     achievements: e.achievements,
+    statuses: statusesOf(membership, statuses),
   }
 }
 

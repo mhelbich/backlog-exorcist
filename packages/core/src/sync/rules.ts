@@ -19,8 +19,6 @@ export type SyncRules = Readonly<Record<Mark, MarkRule>>
 export const DEFAULT_SYNC_RULES: SyncRules = {
   keep: { visibility: 'unchanged', collection: null },
   junk: { visibility: 'hide', collection: null },
-  'play-next': { visibility: 'unhide', collection: 'Play next' },
-  completed: { visibility: 'unchanged', collection: 'Completed' },
 }
 
 /** Same limits the Rust side enforces for collection names. */

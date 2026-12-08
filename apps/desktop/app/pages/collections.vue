@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { describeEdit, MAX_COLLECTION_NAME, queuedCollectionNames, type CollectionEdit, type CollectionInfo } from '@backlog-exorcist/core'
 import { inDesktopApp } from '~/lib/services'
+import { dotClass } from '~/composables/useStatusGroup'
 
 const toast = useToast()
 const { view, loading, load } = useLibrary()
 const { edits, pending, ready, queueEdit, discardEdits } = usePendingChanges()
+const statusGroup = useStatusGroup()
 
 onMounted(async () => {
   if (!inDesktopApp) return
@@ -36,6 +38,29 @@ const rows = computed<Row[]>(() => {
     .map((e): Row => ({ key: `new:${e.name}`, name: e.name, info: null, edit: e, queuedGames: queuedFor(e.name) }))
   return [...existing, ...created].sort((a, b) => a.name.localeCompare(b.name))
 })
+
+/** The play status a collection backs (ADR 0017): by ID once it exists, by name while its creation is queued. */
+function statusOf(row: Row) {
+  return (
+    statusGroup.statuses.value?.find((s) => (row.info ? s.collectionId === row.info.id : s.state === 'queued' && s.name === row.name)) ?? null
+  )
+}
+
+// A click on a collection opens the library with its games: the status view for a status collection,
+// otherwise all apps filtered to the collection.
+const libraryViews = useLibraryViews()
+function openInLibrary(row: Row) {
+  if (!row.info) return
+  libraryViews.resetFilters()
+  const status = statusOf(row)
+  if (status) {
+    libraryViews.viewId.value = `status:${status.key}`
+  } else {
+    libraryViews.viewId.value = 'all'
+    libraryViews.collection.value = `c:${row.name}`
+  }
+  void navigateTo('/')
+}
 
 /** Names as the queue will leave them, to catch duplicates. */
 const takenNames = computed(() => new Set(queuedCollectionNames(view.value?.collections ?? [], edits.value)))
@@ -88,6 +113,8 @@ async function confirm() {
   } else if (kind === 'delete' && row?.info) {
     if (await queueEdit({ kind: 'delete', id: row.info.id, name: currentName(row) })) queued(`Delete "${row.name}"`)
   }
+  // Status collections follow queued renames and deletes.
+  await statusGroup.reload()
 }
 
 const games = (n: number) => `${n} game${n === 1 ? '' : 's'}`
@@ -104,6 +131,8 @@ const games = (n: number) => `${n} game${n === 1 ? '' : 's'}`
         title="Not running inside the desktop app"
         description="Collections come from the Steam client. Start the app with `pnpm desktop`."
       />
+
+      <StatusGroupCard v-if="inDesktopApp" />
 
       <UCard>
         <template #header>
@@ -130,19 +159,33 @@ const games = (n: number) => `${n} game${n === 1 ? '' : 's'}`
               :name="row.info?.dynamic ? 'i-lucide-folder-search' : row.info?.id === 'favorite' ? 'i-lucide-star' : 'i-lucide-folder'"
               class="size-4 shrink-0 text-muted"
             />
-            <div class="flex min-w-0 flex-1 flex-col">
-              <span class="truncate text-sm font-medium" :class="{ 'text-muted line-through': row.edit?.kind === 'delete' }">
+            <div class="flex min-w-0 flex-1 flex-col items-start">
+              <!-- A collection that exists opens the library with its games. -->
+              <component
+                :is="row.info ? 'button' : 'span'"
+                :type="row.info ? 'button' : undefined"
+                class="max-w-full truncate text-left text-sm font-medium"
+                :class="[
+                  { 'text-muted line-through': row.edit?.kind === 'delete' },
+                  row.info ? 'hover:underline focus-visible:underline focus:outline-none' : '',
+                ]"
+                @click="openInLibrary(row)"
+              >
                 <template v-if="row.edit?.kind === 'rename'">
                   <span class="text-muted line-through">{{ row.name }}</span> → {{ row.edit.to }}
                 </template>
                 <template v-else>{{ row.name }}</template>
-              </span>
+              </component>
               <span class="text-xs text-muted">
                 {{ row.info ? games(row.info.size) : 'empty' }}
                 <template v-if="row.queuedGames > 0"> · {{ row.queuedGames }} queued game change{{ row.queuedGames === 1 ? '' : 's' }}</template>
               </span>
             </div>
 
+            <UBadge v-if="statusOf(row)" color="neutral" variant="subtle" size="sm" class="gap-1.5">
+              <span class="size-2 rounded-full" :class="dotClass(statusGroup.colorOf(statusOf(row)?.key ?? ''))" />
+              Play status
+            </UBadge>
             <UBadge v-if="row.info?.dynamic" color="neutral" variant="subtle" size="sm">Dynamic, read only</UBadge>
             <UBadge v-else-if="row.info && !row.info.writable" color="neutral" variant="subtle" size="sm">System</UBadge>
             <UBadge v-if="row.edit" color="primary" variant="outline" size="sm" icon="i-lucide-clock">
@@ -195,6 +238,9 @@ const games = (n: number) => `${n} game${n === 1 ? '' : 's'}`
           </div>
         </template>
       </UModal>
+
+      <!-- Automations: rules that queue hide/unhide and collection changes (moved here from the Steam page, ADR 0017). -->
+      <AutomationsCard v-if="inDesktopApp" />
     </div>
   </PagePanel>
 </template>

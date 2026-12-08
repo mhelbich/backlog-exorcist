@@ -34,11 +34,12 @@ export interface Automation {
 
 export const MAX_AUTOMATIONS = 50
 
-/** The presets: the former rules per mark, plus hiding playtests and test servers (off by default). */
+/**
+ * The presets: junk hidden, plus hiding playtests and test servers (off by default). Play status
+ * isn't an automation: it's the status group (ADR 0017).
+ */
 export const DEFAULT_AUTOMATIONS: readonly Automation[] = [
   { id: 'junk', enabled: true, marks: ['junk'], kinds: [], visibility: 'hide', collection: null },
-  { id: 'play-next', enabled: true, marks: ['play-next'], kinds: [], visibility: 'unhide', collection: 'Play next' },
-  { id: 'completed', enabled: true, marks: ['completed'], kinds: [], visibility: 'unchanged', collection: 'Completed' },
   { id: 'playtests', enabled: false, marks: [], kinds: ['playtest', 'test-server'], visibility: 'hide', collection: null },
 ]
 
@@ -133,12 +134,17 @@ export function parseAutomations(raw: unknown): Automation[] {
     if (out.some((a) => a.id === id)) continue
     const visibility = item['visibility']
     if (typeof visibility !== 'string' || !(VISIBILITY_RULES as readonly string[]).includes(visibility)) continue
+    const marks = pick(item['marks'], MARKS)
+    const kinds = pick(item['kinds'], APP_KINDS)
+    // Matched only marks that no longer exist (play next, completed; ADR 0017): it would be an empty automation.
+    const hadMarks = Array.isArray(item['marks']) && item['marks'].length > 0
+    if (hadMarks && marks.length === 0 && kinds.length === 0) continue
     try {
       out.push({
         id,
         enabled: item['enabled'] === true,
-        marks: pick(item['marks'], MARKS),
-        kinds: pick(item['kinds'], APP_KINDS),
+        marks,
+        kinds,
         visibility: visibility as VisibilityRule,
         collection: typeof item['collection'] === 'string' ? normalizeCollectionName(item['collection']) : null,
       })

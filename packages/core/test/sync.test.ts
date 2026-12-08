@@ -129,18 +129,25 @@ describe('pending changes', () => {
   describe('automations', () => {
     const enabled = DEFAULT_AUTOMATIONS.filter((a) => a.enabled)
 
-    it('presets: junk hidden, play next unhidden and collected, completed collected', async () => {
+    it('presets: junk hidden; play status is the status group, not an automation', async () => {
       await library.setMark([ORI], 'junk')
-      await library.setMark([PORTAL], 'play-next')
-      await library.setMark([WARFRAME], 'completed')
       await library.setMark([NAMELESS], 'keep')
 
       const view = await library.getLibrary()
-      expect(changesFromAutomations(view?.entries ?? [], enabled)).toEqual([
-        hide(ORI),
-        hide(PORTAL, false),
-        member(PORTAL, 'Play next'),
-        member(WARFRAME, 'Completed'),
+      expect(changesFromAutomations(view?.entries ?? [], enabled)).toEqual([hide(ORI)])
+      expect(DEFAULT_AUTOMATIONS.map((a) => a.id)).toEqual(['junk', 'playtests'])
+    })
+
+    it('drop stored automations that only matched the former play next and completed marks', () => {
+      expect(
+        parseAutomations([
+          { id: 'play-next', enabled: true, marks: ['play-next'], kinds: [], visibility: 'unhide', collection: 'Play next' },
+          { id: 'mixed', enabled: true, marks: ['completed', 'junk'], kinds: [], visibility: 'hide', collection: null },
+          { id: 'kinds', enabled: true, marks: ['completed'], kinds: ['demo'], visibility: 'hide', collection: null },
+        ]).map((a) => [a.id, a.marks, a.kinds]),
+      ).toEqual([
+        ['mixed', ['junk'], []],
+        ['kinds', [], ['demo']],
       ])
     })
 
@@ -212,7 +219,7 @@ describe('pending changes', () => {
     it('take over the former rules per mark until the user saves', async () => {
       await storage.set('sync.rules.v1', JSON.stringify({ ...DEFAULT_SYNC_RULES, keep: { visibility: 'unchanged', collection: 'Keepers' }, junk: { visibility: 'unchanged', collection: null } }))
       const migrated = await loadAutomations(storage)
-      expect(migrated.map((a) => a.id)).toEqual(['keep', 'play-next', 'completed', 'playtests'])
+      expect(migrated.map((a) => a.id)).toEqual(['keep', 'playtests'])
       expect(migrated[0]).toEqual(automation({ id: 'keep', marks: ['keep'], collection: 'Keepers' }))
       expect(migrated.at(-1)?.enabled).toBe(false)
 
@@ -334,15 +341,13 @@ describe('pending changes', () => {
 
     it('queues what the enabled automations ask for, once', async () => {
       await library.setMark([ORI], 'junk')
-      await library.setMark([PORTAL], 'play-next')
-      bridge.hidden.add(PORTAL)
       bridge.apps.push({ ...app(PLAYTEST, 'Deadzone Playtest'), appType: APP_TYPE.beta })
       await library.readFromSteam()
       const sync = createSteamSyncService({ bridge, library, storage })
 
       // The playtests preset is off, so the playtest stays untouched.
       const first = await sync.runAutomations()
-      expect(first).toEqual({ pending: [hide(ORI), hide(PORTAL, false), member(PORTAL, 'Play next')], added: 3 })
+      expect(first).toEqual({ pending: [hide(ORI)], added: 1 })
       await expect(sync.runAutomations()).resolves.toMatchObject({ added: 0 })
       // Run by ID, a disabled automation runs too.
       await expect(sync.runAutomations(['playtests'])).resolves.toMatchObject({ added: 1 })
@@ -405,7 +410,8 @@ describe('pending changes', () => {
       const rules = parseSyncRules({ keep: { visibility: 'hide', collection: '  ' }, junk: { visibility: 'explode' }, completed: 'nope' })
       expect(rules.keep).toEqual({ visibility: 'hide', collection: null })
       expect(rules.junk).toEqual(DEFAULT_SYNC_RULES.junk)
-      expect(rules.completed).toEqual(DEFAULT_SYNC_RULES.completed)
+      // Rules for the former marks are ignored.
+      expect(Object.keys(rules)).toEqual(['keep', 'junk'])
       expect(parseSyncRules(null)).toEqual(DEFAULT_SYNC_RULES)
     })
   })
