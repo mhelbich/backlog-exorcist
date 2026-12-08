@@ -12,9 +12,15 @@ import {
   achievementTotalDue,
   isMultiplayerMode,
   looksMultiplayer,
+  mergeAchievements,
+  setName,
   summarizeAchievements,
   type Achievement,
+  type AchievementRecord,
+  type AchievementSchema,
+  type AchievementSet,
   type AchievementSummary,
+  type SchemaAchievement,
 } from '../domain/achievements.ts'
 import type { Mark } from '../domain/mark.ts'
 import {
@@ -88,11 +94,29 @@ export interface AchievementItem extends Achievement {
   readonly maybeMultiplayer: boolean
 }
 
+/** One set of a game's achievements for a detail view. */
+export interface AchievementGroup {
+  readonly id: number
+  /** "Base game" for the default set; games without sets have one group named "Achievements". */
+  readonly name: string
+  readonly dlc: boolean
+  /** False for DLC the user doesn't own. */
+  readonly achievable: boolean
+  readonly archived: boolean
+  /** Whether its achievements count towards 100%. */
+  readonly counted: boolean
+  /** Not archived ones. */
+  readonly total: number
+  readonly unlocked: number
+  /** Locked ones first, easiest (most common) first; then unlocked ones, newest first; archived ones last. */
+  readonly achievements: readonly AchievementItem[]
+}
+
 export interface GameAchievements {
   readonly summary: AchievementSummary | null
   readonly fetchedAt: Date | null
-  /** Locked ones first, easiest (most common) first; then unlocked ones, newest first. Null until fetched. */
-  readonly achievements: readonly AchievementItem[] | null
+  /** Null until fetched, and for private games. */
+  readonly groups: readonly AchievementGroup[] | null
 }
 
 /** An app's store data with tag and category names resolved. IDs without a known name are left out. */
@@ -354,6 +378,25 @@ export function createLibraryService({ api, storage, clock = systemClock, bridge
       const games = libraryGames(snapshot, client)
       const records = new Map(stored)
 
+      /**
+       * One game's record from the Player service (ADR 0016): the user's side first, the schema only
+       * when its hash changed. Nothing unlocked may mean the game is marked private; the older call tells.
+       */
+      async function fetchAchievements(appId: number, old: AchievementRecord | undefined): Promise<AchievementRecord> {
+        const user = await api.getUserAchievements(steamId, appId)
+        const at = clock.now()
+        const base = { ...(old ?? emptyAchievementRecord(at)), fetchedAt: at, fetchedTotal: old?.total ?? null, private: false }
+        if (user === null) return { ...base, total: 0, schemaHash: null, achievements: [], sets: [] }
+        if (!user.achievements.some((a) => a.unlockedAt !== null)) {
+          const answer = await api.getPlayerAchievements(steamId, appId)
+          if (answer.kind === 'private') return { ...base, private: true, achievements: null, sets: [] }
+        }
+        const schema = (old !== undefined && user.hash !== null && old.schemaHash === user.hash ? storedSchema(old) : null) ?? (await api.getAchievementSchema(appId))
+        if (schema === null) return { ...base, total: 0, schemaHash: null, achievements: [], sets: [] }
+        const { achievements, sets } = mergeAchievements(schema, user)
+        return { ...base, schemaHash: schema.hash ?? user.hash ?? 0, achievements, sets }
+      }
+
       let checked = 0
       const unchecked = games.filter((g) => achievementTotalDue(records.get(g.appId), clock.now())).map((g) => g.appId)
       if (unchecked.length > 0) {
@@ -362,7 +405,7 @@ export function createLibraryService({ api, storage, clock = systemClock, bridge
           const checkedAt = clock.now()
           for (const [appId, total] of totals) {
             const old = records.get(appId)
-            records.set(appId, { total, checkedAt, fetchedAt: old?.fetchedAt ?? null, achievements: old?.achievements ?? null, private: old?.private ?? false })
+            records.set(appId, old ? { ...old, total, checkedAt } : { ...emptyAchievementRecord(checkedAt), total })
             checked += 1
           }
           await repo.saveAchievementRecords(records)
@@ -389,20 +432,7 @@ export function createLibraryService({ api, storage, clock = systemClock, bridge
           next += 1
           if (game === undefined) return
           try {
-            const answer = await api.getPlayerAchievements(steamId, game.appId)
-            if (answer.kind === 'private') {
-              const old = records.get(game.appId)
-              const at = clock.now()
-              records.set(game.appId, { total: old?.total ?? 0, checkedAt: old?.checkedAt ?? at, fetchedAt: at, achievements: null, private: true })
-            } else {
-              const list = answer.kind === 'list' ? answer.achievements : []
-              // Shares only matter for what's left: perfect games skip that request.
-              const left = list.some((a) => a.unlockedAt === null)
-              const shares = left ? await api.getGlobalAchievementPercentages(game.appId) : new Map<string, number>()
-              const at = clock.now()
-              const achievements = list.map((a): Achievement => ({ ...a, globalPercent: shares.get(a.id) ?? null }))
-              records.set(game.appId, { total: achievements.length, checkedAt: at, fetchedAt: at, achievements, private: false })
-            }
+            records.set(game.appId, await fetchAchievements(game.appId, records.get(game.appId)))
             fetched += 1
             if (fetched % 20 === 0) void save()
             onProgress?.(fetched, due.length)
@@ -429,15 +459,10 @@ export function createLibraryService({ api, storage, clock = systemClock, bridge
       const game = snapshot === null ? undefined : libraryGames(snapshot, client).find((g) => g.appId === appId)
       if (record === undefined || game === undefined) return null
       const multiplayer = isMultiplayerGame(storeInfo(storeRecords.get(appId), storeNames))
-      const items = record.achievements?.map((a): AchievementItem => ({ ...a, maybeMultiplayer: multiplayer && looksMultiplayer(a) }))
-      const locked = (items ?? []).filter((a) => a.unlockedAt === null).sort((a, b) => (b.globalPercent ?? -1) - (a.globalPercent ?? -1))
-      const unlocked = (items ?? [])
-        .filter((a) => a.unlockedAt !== null)
-        .sort((a, b) => (b.unlockedAt?.getTime() ?? 0) - (a.unlockedAt?.getTime() ?? 0))
       return {
         summary: summarizeAchievements(record, game, multiplayer),
         fetchedAt: record.fetchedAt,
-        achievements: items === undefined ? null : [...locked, ...unlocked],
+        groups: record.achievements === null ? null : achievementGroups(record.achievements, record.sets, multiplayer),
       }
     },
 
@@ -569,6 +594,48 @@ function libraryGames(snapshot: LibrarySnapshot, client: ClientSnapshot | null):
 
 function isMultiplayerGame(store: StoreInfo | null): boolean {
   return store?.playerModes.some(isMultiplayerMode) ?? false
+}
+
+/** Achievements per set, in the schema's set order; sets without achievements are left out. */
+function achievementGroups(achievements: readonly Achievement[], sets: readonly AchievementSet[], multiplayer: boolean): AchievementGroup[] {
+  const known = sets.length > 0 ? sets : [{ id: 0, name: 'Achievements', dlcAppId: null, archived: false, achievable: true, completed: false }]
+  const orphans = achievements.filter((a) => !known.some((s) => s.id === a.setId))
+  return known
+    .map((set): AchievementGroup => {
+      const own = achievements.filter((a) => a.setId === set.id || (set === known[0] && orphans.includes(a)))
+      const items = own.map((a): AchievementItem => ({ ...a, maybeMultiplayer: multiplayer && looksMultiplayer(a) }))
+      const live = items.filter((a) => !a.archived)
+      const locked = live.filter((a) => a.unlockedAt === null).sort((a, b) => (b.globalPercent ?? -1) - (a.globalPercent ?? -1))
+      const unlocked = live.filter((a) => a.unlockedAt !== null).sort((a, b) => (b.unlockedAt?.getTime() ?? 0) - (a.unlockedAt?.getTime() ?? 0))
+      return {
+        id: set.id,
+        name: sets.length > 0 ? setName(set) : set.name,
+        dlc: set.dlcAppId !== null,
+        achievable: set.achievable,
+        archived: set.archived,
+        counted: set.achievable && !set.archived,
+        total: live.length,
+        unlocked: unlocked.length,
+        achievements: [...locked, ...unlocked, ...items.filter((a) => a.archived)],
+      }
+    })
+    .filter((g) => g.achievements.length > 0)
+}
+
+function emptyAchievementRecord(checkedAt: Date): AchievementRecord {
+  return { total: 0, checkedAt, fetchedAt: null, fetchedTotal: null, schemaHash: null, achievements: null, sets: [], private: false }
+}
+
+/** The schema a stored record was built from, so an unchanged hash needs no new request; null if it can't be rebuilt. */
+function storedSchema(record: AchievementRecord): AchievementSchema | null {
+  if (record.schemaHash === null || record.achievements === null) return null
+  const achievements: SchemaAchievement[] = []
+  for (const a of record.achievements) {
+    if (a.key === null) return null
+    const { id, name, description, hidden, setId, archived, globalPercent } = a
+    achievements.push({ id, key: a.key, name, description, hidden, setId, archived, globalPercent, progressMax: a.progress?.max ?? null })
+  }
+  return { hash: record.schemaHash, sets: record.sets.map(({ id, name, dlcAppId, archived }) => ({ id, name, dlcAppId, archived })), achievements }
 }
 
 function errorText(e: unknown, fallback: string): string {

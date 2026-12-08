@@ -1,5 +1,5 @@
 import { isSteamId64, type GameImageUrls, type OwnedGame } from '../domain/game.ts'
-import type { PlayerAchievement } from '../domain/achievements.ts'
+import type { AchievementSchema, PlayerAchievement, SchemaAchievement, UserAchievements } from '../domain/achievements.ts'
 import { STORE_TAG_COUNT, type StoreCategory, type StoreDetails, type StoreReview, type StoreTag } from '../domain/store.ts'
 import type { HttpClient, HttpResponse, SteamWebApi } from '../ports.ts'
 
@@ -46,16 +46,6 @@ export interface SteamWebApiOptions {
 }
 
 export function createSteamWebApi({ http, apiKey, baseUrl = BASE }: SteamWebApiOptions): SteamWebApi {
-  /** Like `call`, but answers null for the given HTTP statuses instead of throwing. */
-  async function callAllowing(path: string, params: Record<string, string>, statuses: readonly number[]): Promise<unknown> {
-    try {
-      return await call(path, params)
-    } catch (e) {
-      if (e instanceof SteamApiError && e.status !== undefined && statuses.includes(e.status)) return null
-      throw e
-    }
-  }
-
   async function call(path: string, params: Record<string, string>): Promise<unknown> {
     return unwrap(path, await callRaw(path, params))
   }
@@ -164,10 +154,13 @@ export function createSteamWebApi({ http, apiKey, baseUrl = BASE }: SteamWebApiO
       return { kind: 'list', achievements: parsePlayerAchievements(unwrap(path, res)) }
     },
 
-    async getGlobalAchievementPercentages(appId) {
-      // No key needed; a game without achievements answers HTTP 403 (not a key problem here).
-      const body = await callAllowing('/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/', { gameid: String(appId) }, [400, 403])
-      return body === null ? new Map() : parseGlobalAchievementPercentages(body)
+    async getAchievementSchema(appId) {
+      // Works without a key too; the key is sent anyway since the transport adds it.
+      return parseAchievementSchema(await call('/IPlayerService/GetGameAchievements/v1/', { appid: String(appId), language: 'english' }))
+    },
+
+    async getUserAchievements(steamId, appId) {
+      return parseUserAchievements(await call('/IPlayerService/GetUserAchievements/v1/', { appid: String(appId), steamid: steamId }))
     },
   }
 }
@@ -211,15 +204,95 @@ export function parsePlayerAchievements(body: unknown): PlayerAchievement[] {
     .filter((a) => a !== null)
 }
 
-/** Exported for tests with recorded responses. Shares come as strings ("26.2"). */
-export function parseGlobalAchievementPercentages(body: unknown): Map<string, number> {
-  const shares = new Map<string, number>()
-  for (const raw of arrayOf(field(field(body, 'achievementpercentages'), 'achievements'))) {
-    const name = field(raw, 'name')
-    const percent = Number(field(raw, 'percent'))
-    if (typeof name === 'string' && Number.isFinite(percent)) shares.set(name, Math.min(100, Math.max(0, percent)))
+/**
+ * Exported for tests with recorded responses. IPlayerService/GetGameAchievements; null when the game
+ * has no achievements (`{"response":{}}`). Sets that are developer-only or not public count as archived.
+ */
+export function parseAchievementSchema(body: unknown): AchievementSchema | null {
+  const response = field(body, 'response')
+  const list = arrayOf(field(response, 'achievements'))
+  if (list.length === 0) return null
+  const achievements = list
+    .map((raw): SchemaAchievement | null => {
+      const id = field(raw, 'internal_name')
+      const key = field(raw, 'internal_key')
+      if (typeof id !== 'string' || id === '' || !isKey(key)) return null
+      const name = field(raw, 'localized_name')
+      const description = field(raw, 'localized_desc')
+      const share = Number(field(raw, 'player_percent_unlocked'))
+      const max = numberOr(field(raw, 'max_progress_int'), 0)
+      return {
+        id,
+        key,
+        name: typeof name === 'string' && name !== '' ? name : id,
+        description: typeof description === 'string' ? description : '',
+        hidden: field(raw, 'hidden') === true,
+        setId: isKey(field(raw, 'groupid')) ? (field(raw, 'groupid') as number) : 0,
+        archived: field(raw, 'archived') === true,
+        globalPercent: field(raw, 'player_percent_unlocked') !== undefined && Number.isFinite(share) ? Math.min(100, Math.max(0, share)) : null,
+        progressMax: max > 0 ? max : null,
+      }
+    })
+    .filter((a) => a !== null)
+  const sets = arrayOf(field(response, 'groups'))
+    .map((raw) => {
+      const id = field(raw, 'groupid')
+      if (!isKey(id)) return null
+      const name = field(raw, 'localized_name')
+      const dlc = field(raw, 'dlcappid')
+      return {
+        id,
+        name: typeof name === 'string' ? name : '',
+        dlcAppId: isId(dlc) ? dlc : null,
+        archived: field(raw, 'archived') === true || field(raw, 'developeronly') === true || field(raw, 'ispublic') === false,
+      }
+    })
+    .filter((s) => s !== null)
+  return { hash: schemaHash(response), sets, achievements }
+}
+
+/**
+ * Exported for tests with recorded responses. IPlayerService/GetUserAchievements; null when the game
+ * has no achievements. A game marked private and one with nothing unlocked both come without
+ * `achievements` (ADR 0016).
+ */
+export function parseUserAchievements(body: unknown): UserAchievements | null {
+  const response = field(body, 'response')
+  const groups = field(response, 'groups')
+  const list = field(response, 'achievements')
+  if (!Array.isArray(groups) && !Array.isArray(list)) return null
+  return {
+    hash: schemaHash(response),
+    achievements: arrayOf(list)
+      .map((raw) => {
+        const key = field(raw, 'internal_key')
+        if (!isKey(key)) return null
+        const time = numberOr(field(raw, 'unlock_time'), 0)
+        const progress = field(raw, 'progress_int')
+        return {
+          key,
+          unlockedAt: field(raw, 'unlocked') === true ? new Date(Math.max(time, 1) * 1000) : null,
+          progress: typeof progress === 'number' && Number.isFinite(progress) ? progress : null,
+        }
+      })
+      .filter((a) => a !== null),
+    sets: arrayOf(groups)
+      .map((raw) => {
+        const id = field(raw, 'groupid')
+        return isKey(id) ? { id, achievable: field(raw, 'is_achievable') !== false, completed: field(raw, 'is_completed') === true } : null
+      })
+      .filter((s) => s !== null),
   }
-  return shares
+}
+
+function schemaHash(response: unknown): number | null {
+  const hash = field(response, 'schema_hash')
+  return typeof hash === 'number' && Number.isFinite(hash) ? hash : null
+}
+
+/** Non-negative integer: set IDs start at 0. */
+function isKey(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0
 }
 
 function unwrap(path: string, res: HttpResponse): unknown {
