@@ -8,8 +8,10 @@ export default defineAppConfig({
     },
     table: {
       slots: {
-        // Framed, so the scrollbar sits inside the border instead of at the window edge.
-        root: 'rounded-lg border border-default',
+        // Edge to edge in its panel: the panel's borders frame it.
+        root: '',
+        // Header row stays readable above the scrolling rows.
+        thead: 'bg-default/90 backdrop-blur',
         // Compact rows: the 45px cover sets the row height, not the padding.
         th: 'py-2.5',
         td: 'py-2',

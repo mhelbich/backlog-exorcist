@@ -53,6 +53,7 @@ export const storeItemsResponse = {
           asset_url_format: 'steam/apps/3527290/${FILENAME}?t=1792684718',
           header: '31bac6b2eccf09b368f5e95ce510bae2baf3cfcd/header.jpg',
           library_capsule: '480bd879ac737921bfa2529a6fea15961267ad21/library_600x900.jpg',
+          library_hero: 'b71bcf668c1411086681df7ad5f23930f85eecfe/library_hero.jpg',
         },
       },
       {

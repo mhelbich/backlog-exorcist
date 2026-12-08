@@ -1,0 +1,69 @@
+import type { AchievementSummary, AppKind, LibraryEntry, Mark, PlaytimeBucket, StoreReview } from '@backlog-exorcist/core'
+
+/** One library table row: a library entry with its queued Steam changes, flattened for display. */
+export interface Row {
+  appId: number
+  name: string
+  headerUrl: string
+  playtimeMinutes: number
+  lastPlayedAt: number | null
+  bucket: PlaytimeBucket
+  mark: Mark | null
+  /** null until Steam was read, or when Steam doesn't know the app. */
+  kind: AppKind | null
+  hidden: boolean
+  inLibrary: boolean
+  collections: readonly string[]
+  shared: boolean
+  triage: boolean
+  /** Queued, not yet in Steam: true will hide, false will unhide. */
+  pendingHidden: boolean | null
+  pendingAdd: readonly string[]
+  pendingRemove: readonly string[]
+  /** Store tags, the most voted first; empty until store data was fetched. */
+  tags: readonly string[]
+  review: StoreReview | null
+  /** From the Steam client; null until Steam was read, or when it lists no score. */
+  metacritic: number | null
+  /** Null when the game has no achievements or they weren't checked yet. */
+  achievements: AchievementSummary | null
+}
+
+export interface PendingForApp {
+  hidden: boolean | null
+  add: readonly string[]
+  remove: readonly string[]
+}
+
+export function toRow(e: LibraryEntry, pending: PendingForApp | undefined): Row {
+  return {
+    appId: e.game.appId,
+    name: e.game.name,
+    headerUrl: e.images.header,
+    playtimeMinutes: e.game.playtimeMinutes,
+    lastPlayedAt: e.game.lastPlayedAt?.getTime() ?? null,
+    bucket: e.bucket,
+    mark: e.mark,
+    kind: e.steam?.kind ?? null,
+    hidden: e.steam?.hidden ?? false,
+    inLibrary: e.steam?.inLibrary ?? true,
+    collections: e.steam?.collections ?? [],
+    shared: e.steam?.sharedBy != null,
+    triage: e.triage,
+    pendingHidden: pending?.hidden ?? null,
+    pendingAdd: pending?.add ?? [],
+    pendingRemove: pending?.remove ?? [],
+    tags: e.store?.tags ?? [],
+    review: e.store?.review ?? null,
+    metacritic: e.steam?.metacriticScore ?? null,
+    achievements: e.achievements,
+  }
+}
+
+export const hasPendingChanges = (row: Row) => row.pendingHidden !== null || row.pendingAdd.length > 0 || row.pendingRemove.length > 0
+
+/** Started, not perfect, and at least 80% done: the games worth finishing. */
+export const isAlmostPerfect = (row: Row) => {
+  const a = row.achievements
+  return a !== null && !a.perfect && !a.private && (a.unlocked ?? 0) > 0 && (a.percent ?? 0) >= 80
+}

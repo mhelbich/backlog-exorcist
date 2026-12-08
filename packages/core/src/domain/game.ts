@@ -42,6 +42,11 @@ export interface GameImageUrls {
   readonly header: string
   /** 600x900 portrait library capsule; null when Steam has none. */
   readonly capsule: string | null
+  /**
+   * 3840x1240 library hero art, for a detail header; null when the store has none. Undefined for URLs
+   * stored before hero art was fetched; enrich() looks those up again.
+   */
+  readonly hero?: string | null
 }
 
 const CDN = 'https://cdn.cloudflare.steamstatic.com/steam/apps'
@@ -60,5 +65,6 @@ export const gameImages = {
 } as const
 
 export function legacyImageUrls(appId: number): GameImageUrls {
-  return { header: gameImages.header(appId), capsule: gameImages.capsule(appId) }
+  // No legacy hero: the old library_hero.jpg path serves outdated art for many games (seen 2026-12-08).
+  return { header: gameImages.header(appId), capsule: gameImages.capsule(appId), hero: null }
 }

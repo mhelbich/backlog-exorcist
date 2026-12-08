@@ -140,8 +140,9 @@ describe('parseStoreImages', () => {
         'https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/3527290/31bac6b2eccf09b368f5e95ce510bae2baf3cfcd/header.jpg?t=1792684718',
       capsule:
         'https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/3527290/480bd879ac737921bfa2529a6fea15961267ad21/library_600x900.jpg?t=1792684718',
+      hero: 'https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/3527290/b71bcf668c1411086681df7ad5f23930f85eecfe/library_hero.jpg?t=1792684718',
     })
-    expect(images.get(400)?.capsule).toBeNull()
+    expect(images.get(400)).toMatchObject({ capsule: null, hero: null })
     expect(images.has(999999)).toBe(false)
   })
 
