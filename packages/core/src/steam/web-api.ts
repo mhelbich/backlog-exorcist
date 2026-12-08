@@ -1,4 +1,5 @@
 import { isSteamId64, type GameImageUrls, type OwnedGame } from '../domain/game.ts'
+import type { PlayerAchievement } from '../domain/achievements.ts'
 import { STORE_TAG_COUNT, type StoreCategory, type StoreDetails, type StoreReview, type StoreTag } from '../domain/store.ts'
 import type { HttpClient, HttpResponse, SteamWebApi } from '../ports.ts'
 
@@ -45,7 +46,22 @@ export interface SteamWebApiOptions {
 }
 
 export function createSteamWebApi({ http, apiKey, baseUrl = BASE }: SteamWebApiOptions): SteamWebApi {
+  /** Like `call`, but answers null for the given HTTP statuses instead of throwing. */
+  async function callAllowing(path: string, params: Record<string, string>, statuses: readonly number[]): Promise<unknown> {
+    try {
+      return await call(path, params)
+    } catch (e) {
+      if (e instanceof SteamApiError && e.status !== undefined && statuses.includes(e.status)) return null
+      throw e
+    }
+  }
+
   async function call(path: string, params: Record<string, string>): Promise<unknown> {
+    return unwrap(path, await callRaw(path, params))
+  }
+
+  /** The answer with its status, for endpoints whose error statuses carry meaning in the body. */
+  async function callRaw(path: string, params: Record<string, string>): Promise<HttpResponse> {
     const url = new URL(path, baseUrl)
     if (apiKey !== 'transport') {
       const key = await apiKey()
@@ -54,14 +70,12 @@ export function createSteamWebApi({ http, apiKey, baseUrl = BASE }: SteamWebApiO
     }
     for (const [name, value] of Object.entries(params)) url.searchParams.set(name, value)
 
-    let res: HttpResponse
     try {
-      res = await http.get(url.toString())
+      return await http.get(url.toString())
     } catch {
       // Deliberately dropping the original error: some fetch errors echo the URL, which carries the key.
       throw new SteamApiError('http', `Network error calling ${path}.`)
     }
-    return unwrap(path, res)
   }
 
   return {
@@ -126,7 +140,86 @@ export function createSteamWebApi({ http, apiKey, baseUrl = BASE }: SteamWebApiO
       ])
       return { tags: parseTagList(tagList), categories: parseStoreCategories(categoryList) }
     },
+
+    async getAchievementTotals(steamId, appIds) {
+      const totals = new Map<number, number>()
+      for (let start = 0; start < appIds.length; start += ACHIEVEMENT_TOTALS_BATCH) {
+        const batch = appIds.slice(start, start + ACHIEVEMENT_TOTALS_BATCH)
+        const params: Record<string, string> = { steamid: steamId, language: 'english', max_achievements: '0' }
+        batch.forEach((id, i) => (params[`appids[${i}]`] = String(id)))
+        const body = await call('/IPlayerService/GetTopAchievementsForGames/v1/', params)
+        for (const [appId, total] of parseAchievementTotals(body)) totals.set(appId, total)
+      }
+      return totals
+    },
+
+    async getPlayerAchievements(steamId, appId) {
+      const path = '/ISteamUserStats/GetPlayerAchievements/v1/'
+      const res = await callRaw(path, { steamid: steamId, appid: String(appId), l: 'english' })
+      // HTTP 400 "Requested app has no stats": no achievements.
+      if (res.status === 400) return { kind: 'none' }
+      // HTTP 403 "Profile is not public" for a game marked as private in Steam, even with the owner's key.
+      // A rejected key also answers 403, but without Steam's playerstats error.
+      if (res.status === 403 && typeof field(field(res.body, 'playerstats'), 'error') === 'string') return { kind: 'private' }
+      return { kind: 'list', achievements: parsePlayerAchievements(unwrap(path, res)) }
+    },
+
+    async getGlobalAchievementPercentages(appId) {
+      // No key needed; a game without achievements answers HTTP 403 (not a key problem here).
+      const body = await callAllowing('/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/', { gameid: String(appId) }, [400, 403])
+      return body === null ? new Map() : parseGlobalAchievementPercentages(body)
+    },
   }
+}
+
+/** App IDs per GetTopAchievementsForGames request; 100 took about 0.5 s (2026-12-08). */
+export const ACHIEVEMENT_TOTALS_BATCH = 100
+
+/** Exported for tests with recorded responses. Games without achievements come back without `total_achievements`. */
+export function parseAchievementTotals(body: unknown): Map<number, number> {
+  const games = field(field(body, 'response'), 'games')
+  if (!Array.isArray(games)) throw invalid('GetTopAchievementsForGames', 'games is not an array')
+  const totals = new Map<number, number>()
+  for (const game of games) {
+    const appId = field(game, 'appid')
+    if (isId(appId)) totals.set(appId, Math.max(0, Math.floor(numberOr(field(game, 'total_achievements'), 0))))
+  }
+  return totals
+}
+
+/** Exported for tests with recorded responses. */
+export function parsePlayerAchievements(body: unknown): PlayerAchievement[] {
+  const stats = field(body, 'playerstats')
+  // A game with stats but no achievements has no `achievements` array.
+  if (field(stats, 'success') === false) return []
+  return arrayOf(field(stats, 'achievements'))
+    .map((raw): PlayerAchievement | null => {
+      const id = field(raw, 'apiname')
+      if (typeof id !== 'string' || id === '') return null
+      const name = field(raw, 'name')
+      const description = field(raw, 'description')
+      const time = numberOr(field(raw, 'unlocktime'), 0)
+      const achieved = field(raw, 'achieved') === 1
+      return {
+        id,
+        name: typeof name === 'string' && name !== '' ? name : id,
+        description: typeof description === 'string' ? description : '',
+        // Achieved without a time (very old unlocks): known, but not when.
+        unlockedAt: achieved ? new Date(Math.max(time, 1) * 1000) : null,
+      }
+    })
+    .filter((a) => a !== null)
+}
+
+/** Exported for tests with recorded responses. Shares come as strings ("26.2"). */
+export function parseGlobalAchievementPercentages(body: unknown): Map<string, number> {
+  const shares = new Map<string, number>()
+  for (const raw of arrayOf(field(field(body, 'achievementpercentages'), 'achievements'))) {
+    const name = field(raw, 'name')
+    const percent = Number(field(raw, 'percent'))
+    if (typeof name === 'string' && Number.isFinite(percent)) shares.set(name, Math.min(100, Math.max(0, percent)))
+  }
+  return shares
 }
 
 function unwrap(path: string, res: HttpResponse): unknown {

@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import {
   queuedCollectionNames,
+  type AchievementSummary,
   type AppKind,
+  type GameAchievements,
   type Mark,
   type PendingChange,
   type PlaytimeBucket,
   type StoreReview,
 } from '@backlog-exorcist/core'
 import type { DropdownMenuItem, TableColumn } from '@nuxt/ui'
-import { errorMessage, inDesktopApp, openGameInSteam } from '~/lib/services'
+import { errorMessage, inDesktopApp, library, openGameInSteam } from '~/lib/services'
 import { kindLabels } from '~/lib/labels'
 
 interface Row {
@@ -35,15 +37,32 @@ interface Row {
   review: StoreReview | null
   /** From the Steam client; null until Steam was read, or when it lists no score. */
   metacritic: number | null
+  /** Null when the game has no achievements or they weren't checked yet. */
+  achievements: AchievementSummary | null
 }
 
 const UButton = resolveComponent('UButton')
 const UCheckbox = resolveComponent('UCheckbox')
 const UBadge = resolveComponent('UBadge')
+const UIcon = resolveComponent('UIcon')
 const toast = useToast()
 
-const { view, steamId, loading, refreshing, readingSteam, enriching, enrichError, error, load, refresh, readFromSteam, setMark } =
-  useLibrary()
+const {
+  view,
+  steamId,
+  loading,
+  refreshing,
+  readingSteam,
+  enriching,
+  enrichError,
+  syncingAchievements,
+  achievementsError,
+  error,
+  load,
+  refresh,
+  readFromSteam,
+  setMark,
+} = useLibrary()
 onMounted(load)
 const { byApp, edits, queue } = usePendingChanges()
 
@@ -109,6 +128,37 @@ const tagItems = computed(() => {
 })
 const hasTags = (row: Row) => tagFilter.value.every((tag) => row.tags.includes(tag))
 
+type AchievementFilter = 'all' | 'perfect' | 'almost' | 'doable' | 'started' | 'not-started' | 'none'
+const achievementFilter = ref<AchievementFilter>('all')
+const achievementItems = [
+  { label: 'All achievements', value: 'all' },
+  { label: '100%', value: 'perfect' },
+  { label: 'Almost there (80%+)', value: 'almost' },
+  { label: 'Started, none need others', value: 'doable' },
+  { label: 'Started', value: 'started' },
+  { label: 'Not started', value: 'not-started' },
+  { label: 'No achievements', value: 'none' },
+] satisfies { label: string; value: AchievementFilter }[]
+function achievementsMatch({ achievements: a }: Row): boolean {
+  const started = a !== null && !a.perfect && (a.unlocked ?? 0) > 0
+  switch (achievementFilter.value) {
+    case 'all':
+      return true
+    case 'perfect':
+      return a?.perfect === true
+    case 'almost':
+      return started && (a.percent ?? 0) >= 80
+    case 'doable':
+      return started && a.multiplayerLeft === 0
+    case 'started':
+      return started
+    case 'not-started':
+      return a !== null && a.unlocked === 0
+    case 'none':
+      return a === null
+  }
+}
+
 const bucketItems = [
   { label: 'All playtime', value: 'all' },
   { label: 'Never played', value: 'never' },
@@ -150,9 +200,10 @@ const rows = computed<Row[]>(() =>
         tags: e.store?.tags ?? [],
         review: e.store?.review ?? null,
         metacritic: e.steam?.metacriticScore ?? null,
+        achievements: e.achievements,
       }
     })
-    .filter((row) => shown(row) && inCollection(row) && hasTags(row)),
+    .filter((row) => shown(row) && inCollection(row) && hasTags(row) && achievementsMatch(row)),
 )
 
 // ---- selection -----------------------------------------------------------
@@ -335,7 +386,10 @@ const steamMenu = computed(() => steamItems({ rows: selectedRows.value, fromSele
 function rowItems(row: Row): DropdownMenuItem[][] {
   const target: Target = { rows: [row], fromSelection: false }
   return [
-    [{ label: 'Open in Steam', icon: 'i-lucide-external-link', onSelect: () => openGame(row) }],
+    [
+      { label: 'Open in Steam', icon: 'i-lucide-external-link', onSelect: () => openGame(row) },
+      ...(row.achievements === null ? [] : [{ label: 'Achievements…', icon: 'i-lucide-medal', onSelect: () => void openAchievements(row) }]),
+    ],
     [
       {
         label: 'Mark as',
@@ -361,6 +415,22 @@ const contextItems = ref<DropdownMenuItem[][]>([])
 function onRowContextmenu(_e: Event, row: TableRowHandle) {
   contextItems.value = rowItems(row.original)
 }
+
+/** The achievement list of one game, opened from its menu. */
+const achievementDetail = reactive({ open: false, name: '', data: null as GameAchievements | null, error: null as string | null })
+async function openAchievements(row: Row) {
+  Object.assign(achievementDetail, { open: true, name: row.name, data: null, error: null })
+  try {
+    achievementDetail.data = await library.getAchievements(row.appId)
+  } catch (e) {
+    achievementDetail.error = errorMessage(e)
+  }
+}
+const achievementGroups = computed(() => {
+  const list = achievementDetail.data?.achievements ?? []
+  return { locked: list.filter((a) => a.unlockedAt === null), unlocked: list.filter((a) => a.unlockedAt !== null) }
+})
+const sharePercent = (p: number | null) => (p === null ? '' : `${p < 10 ? p.toFixed(1) : Math.round(p)}%`)
 
 const newCollection = reactive({ open: false, name: '', target: { rows: [], fromSelection: false } as Target })
 function openNewCollection(target: Target) {
@@ -433,6 +503,37 @@ function reviewCell(review: StoreReview | null) {
   ])
 }
 const compactNumber = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 })
+
+/**
+ * Unlocked of total; a medal at 100%. The tooltip says what's left: how many, how rare the rarest
+ * one is, and how many look like they need other players.
+ */
+function achievementCell(a: AchievementSummary | null) {
+  if (a === null) return h('span', { class: 'text-muted' }, '—')
+  if (a.private) {
+    return h('span', { class: 'flex items-center gap-1.5 text-muted', title: `Marked as private in Steam, so its progress can't be read (${a.total} achievements)` }, [
+      h(UIcon, { name: 'i-lucide-eye-off', class: 'size-3.5' }),
+      'private',
+    ])
+  }
+  if (a.unlocked === null) return h('span', { class: 'text-muted tabular-nums', title: 'Played; progress not fetched yet' }, `? / ${a.total}`)
+  const left = a.total - a.unlocked
+  const title = a.perfect
+    ? `All ${a.total} unlocked`
+    : [
+        `${left} left`,
+        a.rarestLeftPercent === null ? null : `rarest has ${sharePercent(a.rarestLeftPercent)} of players`,
+        a.multiplayerLeft > 0 ? `${a.multiplayerLeft} may need other players` : null,
+      ]
+        .filter(Boolean)
+        .join(' · ')
+  return h('span', { class: 'flex items-center gap-1.5 tabular-nums', title }, [
+    a.perfect ? h(UIcon, { name: 'i-lucide-medal', class: 'size-4 text-success' }) : null,
+    h('span', { class: a.perfect ? 'font-medium text-success' : a.unlocked === 0 ? 'text-muted' : '' }, `${a.unlocked}/${a.total}`),
+    a.perfect || a.unlocked === 0 ? null : h('span', { class: 'text-xs text-muted' }, `${a.percent}%`),
+    a.multiplayerLeft > 0 ? h(UIcon, { name: 'i-lucide-users', class: 'size-3.5 text-warning' }) : null,
+  ])
+}
 
 /** Critic score in Metacritic's bands: 75 and up favorable, 50 to 74 mixed, below 50 unfavorable. */
 function metacriticCell(score: number | null) {
@@ -534,6 +635,15 @@ const columns: TableColumn<Row>[] = [
     cell: ({ row }) => collectionBadges(row.original),
   },
   {
+    id: 'achievements',
+    meta: width('w-36'),
+    // 100% sorts above 99%, unknown progress and games without achievements last.
+    accessorFn: (row) => row.achievements?.percent ?? undefined,
+    sortUndefined: 'last',
+    header: ({ column }) => sortButton(column, 'Achievements'),
+    cell: ({ row }) => achievementCell(row.original.achievements),
+  },
+  {
     accessorKey: 'playtimeMinutes',
     meta: width('w-28'),
     header: ({ column }) => sortButton(column, 'Playtime'),
@@ -570,6 +680,10 @@ function ago(at: Date | null | undefined): string | null {
   return format.format(Math.round(minutes / 1440), 'day')
 }
 const fetchedAgo = computed(() => ago(view.value?.fetchedAt))
+/** Whether a background status sits before "fetched …" in the summary row (it then carries ml-auto). */
+const statusShown = computed(
+  () => enriching.value !== null || syncingAchievements.value !== null || enrichError.value !== null || achievementsError.value !== null,
+)
 const steamReadAgo = computed(() => ago(view.value?.steamReadAt))
 </script>
 
@@ -617,10 +731,17 @@ const steamReadAgo = computed(() => ago(view.value?.steamReadAt))
           <UIcon name="i-lucide-loader-circle" class="size-4 animate-spin" />
           Store data {{ enriching.done }} of {{ enriching.total }}
         </span>
+        <span v-else-if="syncingAchievements" class="ml-auto flex items-center gap-1.5 text-muted">
+          <UIcon name="i-lucide-loader-circle" class="size-4 animate-spin" />
+          {{ syncingAchievements.total > 0 ? `Achievements ${syncingAchievements.done} of ${syncingAchievements.total}` : 'Checking achievements' }}
+        </span>
         <UTooltip v-else-if="enrichError" :text="`Store data: ${enrichError} It's tried again on the next refresh.`">
           <UBadge class="ml-auto" color="warning" variant="subtle" icon="i-lucide-triangle-alert">Store data incomplete</UBadge>
         </UTooltip>
-        <span :class="enriching || enrichError ? 'text-muted' : 'ml-auto text-muted'">fetched {{ fetchedAgo }}</span>
+        <UTooltip v-else-if="achievementsError" :text="`Achievements: ${achievementsError} It's tried again on the next refresh.`">
+          <UBadge class="ml-auto" color="warning" variant="subtle" icon="i-lucide-triangle-alert">Achievements incomplete</UBadge>
+        </UTooltip>
+        <span :class="statusShown ? 'text-muted' : 'ml-auto text-muted'">fetched {{ fetchedAgo }}</span>
         <UButton size="sm" variant="outline" color="neutral" icon="i-lucide-refresh-cw" :loading="refreshing" @click="refresh">
           Refresh
         </UButton>
@@ -650,6 +771,7 @@ const steamReadAgo = computed(() => ago(view.value?.steamReadAt))
           :search-input="{ placeholder: 'Filter tags' }"
           class="w-56"
         />
+        <USelect v-model="achievementFilter" :items="achievementItems" class="w-56" />
         <span class="text-sm text-muted">{{ shownCount }} shown · right-click a game for more</span>
         <div v-if="selectedIds.length > 0" class="ml-auto flex items-center gap-2">
           <span class="text-sm">{{ selectedIds.length }} selected</span>
@@ -697,6 +819,56 @@ const steamReadAgo = computed(() => ago(view.value?.steamReadAt))
             Add {{ newCollection.target.rows.length }} game{{ newCollection.target.rows.length === 1 ? '' : 's' }}
           </UButton>
         </form>
+      </template>
+    </UModal>
+
+    <UModal
+      v-model:open="achievementDetail.open"
+      :title="`Achievements: ${achievementDetail.name}`"
+      :description="
+        achievementDetail.data?.summary
+          ? `${achievementDetail.data.summary.unlocked ?? '?'} of ${achievementDetail.data.summary.total} unlocked. Shares are of all players on Steam.`
+          : 'Achievement progress'
+      "
+      :ui="{ content: 'max-w-2xl' }"
+    >
+      <template #body>
+        <UAlert v-if="achievementDetail.error" color="error" variant="subtle" :description="achievementDetail.error" />
+        <p v-else-if="achievementDetail.data === null" class="text-sm text-muted">Loading…</p>
+        <p v-else-if="achievementDetail.data.summary?.private" class="text-sm text-muted">
+          This game is marked as private in Steam, and Steam doesn't share the achievements of private games, not even with
+          your own API key.
+        </p>
+        <p v-else-if="achievementDetail.data.achievements === null" class="text-sm text-muted">
+          Not fetched yet: games you haven't played need no list, the others follow in the background.
+        </p>
+        <div v-else class="flex max-h-[60vh] flex-col gap-4 overflow-y-auto pr-1">
+          <section v-if="achievementGroups.locked.length > 0" class="flex flex-col gap-2">
+            <h3 class="text-sm font-semibold">{{ achievementGroups.locked.length }} left, most common first</h3>
+            <div v-for="a in achievementGroups.locked" :key="a.id" class="flex items-start gap-3 text-sm">
+              <UIcon name="i-lucide-lock" class="mt-0.5 size-4 shrink-0 text-muted" />
+              <div class="min-w-0 flex-1">
+                <div class="font-medium">{{ a.name }}</div>
+                <div class="text-muted">{{ a.description || 'Hidden until unlocked' }}</div>
+              </div>
+              <UBadge v-if="a.maybeMultiplayer" color="warning" variant="subtle" size="sm" icon="i-lucide-users">May need others</UBadge>
+              <span class="w-14 shrink-0 text-right tabular-nums" :class="(a.globalPercent ?? 100) < 5 ? 'text-error' : 'text-muted'">
+                {{ sharePercent(a.globalPercent) }}
+              </span>
+            </div>
+          </section>
+          <section v-if="achievementGroups.unlocked.length > 0" class="flex flex-col gap-2">
+            <h3 class="text-sm font-semibold">{{ achievementGroups.unlocked.length }} unlocked, newest first</h3>
+            <div v-for="a in achievementGroups.unlocked" :key="a.id" class="flex items-start gap-3 text-sm">
+              <UIcon name="i-lucide-check" class="mt-0.5 size-4 shrink-0 text-success" />
+              <div class="min-w-0 flex-1">
+                <div class="font-medium">{{ a.name }}</div>
+                <div class="text-muted">{{ a.description }}</div>
+              </div>
+              <span class="shrink-0 text-muted">{{ a.unlockedAt ? dateFormat.format(a.unlockedAt) : '' }}</span>
+            </div>
+          </section>
+        </div>
       </template>
     </UModal>
   </div>

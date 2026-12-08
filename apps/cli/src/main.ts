@@ -13,6 +13,7 @@ const USAGE = `Usage: pnpm bx <command>
   connect <profile>        Steam profile URL, custom URL name or SteamID64
   refresh                  Fetch owned games from Steam
   enrich [--max-age DAYS]  Fetch store data (tags, reviews) for games without it or older than DAYS (default 7)
+  achievements             Fetch achievement progress (totals daily, lists for games played since the last fetch)
   summary                  Counts by playtime and mark
   list [never|under-1h|played|${MARKS.join('|')}] [--limit N]
   mark <${MARKS.join('|')}|clear> <appId...>
@@ -62,6 +63,19 @@ async function main(args: string[]): Promise<void> {
         `Fetched store data for ${result.fetched} of ${result.due} due apps (${result.unknown} unknown to the store) in ${((Date.now() - started) / 1000).toFixed(1)} s.`,
       )
       if (result.error !== null) console.log(`Stopped early: ${result.error}`)
+      return
+    }
+    case 'achievements': {
+      const started = Date.now()
+      const result = await service.syncAchievements({ onProgress: (done, total) => process.stdout.write(`\r  ${done} of ${total}`) })
+      process.stdout.write('\n')
+      console.log(
+        `Checked totals for ${result.checked} games, fetched ${result.fetched} of ${result.due} due lists in ${((Date.now() - started) / 1000).toFixed(1)} s.`,
+      )
+      if (result.error !== null) console.log(`Stopped early: ${result.error}`)
+      const entries = (await requireLibrary()).entries.filter((e) => e.triage && e.achievements !== null)
+      const count = (test: (e: LibraryEntry) => boolean) => entries.filter(test).length
+      console.log(`With achievements: ${entries.length}, 100%: ${count((e) => e.achievements?.perfect === true)}, started: ${count((e) => (e.achievements?.unlocked ?? 0) > 0 && e.achievements?.perfect === false)}`)
       return
     }
     case 'summary': {

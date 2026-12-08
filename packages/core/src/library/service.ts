@@ -7,6 +7,15 @@ import {
   type PlaytimeBucket,
   type SteamId64,
 } from '../domain/game.ts'
+import {
+  achievementListDue,
+  achievementTotalDue,
+  isMultiplayerMode,
+  looksMultiplayer,
+  summarizeAchievements,
+  type Achievement,
+  type AchievementSummary,
+} from '../domain/achievements.ts'
 import type { Mark } from '../domain/mark.ts'
 import {
   appKind,
@@ -53,6 +62,37 @@ export interface LibraryEntry {
   readonly triage: boolean
   /** Store data (tags, reviews, ...); null until it was fetched, or when the store doesn't know the app. */
   readonly store: StoreInfo | null
+  /** Achievement progress; null when the game has none or they weren't checked yet (syncAchievements). */
+  readonly achievements: AchievementSummary | null
+}
+
+export interface AchievementSyncOptions {
+  /** Called before the first per-game request and after each game. */
+  readonly onProgress?: (done: number, total: number) => void
+  /** Games fetched at the same time; default 4. */
+  readonly concurrency?: number
+}
+
+export interface AchievementSyncResult {
+  /** Games whose total was checked. */
+  readonly checked: number
+  /** Games whose list was missing or out of date. */
+  readonly due: number
+  readonly fetched: number
+  /** Why it stopped early; what was fetched until then is kept. Null when all went well. */
+  readonly error: string | null
+}
+
+/** One achievement for a detail view; `maybeMultiplayer` only for games with a multiplayer mode. */
+export interface AchievementItem extends Achievement {
+  readonly maybeMultiplayer: boolean
+}
+
+export interface GameAchievements {
+  readonly summary: AchievementSummary | null
+  readonly fetchedAt: Date | null
+  /** Locked ones first, easiest (most common) first; then unlocked ones, newest first. Null until fetched. */
+  readonly achievements: readonly AchievementItem[] | null
 }
 
 /** An app's store data with tag and category names resolved. IDs without a known name are left out. */
@@ -301,15 +341,116 @@ export function createLibraryService({ api, storage, clock = systemClock, bridge
       return { due: due.length, fetched, unknown, error }
     },
 
+    /**
+     * Check achievement totals (batched, at most daily), then fetch the achievement list and global
+     * shares for played games whose list is missing or out of date, most recently played first
+     * (ADR 0015). Progress is saved along the way; a failure stops the run but keeps what was
+     * fetched and is reported in the result rather than thrown.
+     */
+    async syncAchievements({ onProgress, concurrency = 4 }: AchievementSyncOptions = {}): Promise<AchievementSyncResult> {
+      const [snapshot, client, stored] = await Promise.all([repo.getSnapshot(), repo.getClientSnapshot(), repo.getAchievementRecords()])
+      if (snapshot === null) return { checked: 0, due: 0, fetched: 0, error: null }
+      const { steamId } = snapshot
+      const games = libraryGames(snapshot, client)
+      const records = new Map(stored)
+
+      let checked = 0
+      const unchecked = games.filter((g) => achievementTotalDue(records.get(g.appId), clock.now())).map((g) => g.appId)
+      if (unchecked.length > 0) {
+        try {
+          const totals = await api.getAchievementTotals(steamId, unchecked)
+          const checkedAt = clock.now()
+          for (const [appId, total] of totals) {
+            const old = records.get(appId)
+            records.set(appId, { total, checkedAt, fetchedAt: old?.fetchedAt ?? null, achievements: old?.achievements ?? null, private: old?.private ?? false })
+            checked += 1
+          }
+          await repo.saveAchievementRecords(records)
+        } catch (e) {
+          return { checked: 0, due: 0, fetched: 0, error: errorText(e, 'The achievement totals could not be fetched.') }
+        }
+      }
+
+      const now = clock.now()
+      const due = games
+        .filter((g) => achievementListDue(records.get(g.appId), g, now))
+        .sort((a, b) => (b.lastPlayedAt?.getTime() ?? 0) - (a.lastPlayedAt?.getTime() ?? 0))
+      let fetched = 0
+      let next = 0
+      let error: string | null = null
+      // Saves run one after another; each writes the records as they are by then.
+      let saving = Promise.resolve()
+      const save = () => (saving = saving.then(() => repo.saveAchievementRecords(records)))
+      onProgress?.(0, due.length)
+
+      async function worker(): Promise<void> {
+        while (error === null) {
+          const game = due[next]
+          next += 1
+          if (game === undefined) return
+          try {
+            const answer = await api.getPlayerAchievements(steamId, game.appId)
+            if (answer.kind === 'private') {
+              const old = records.get(game.appId)
+              const at = clock.now()
+              records.set(game.appId, { total: old?.total ?? 0, checkedAt: old?.checkedAt ?? at, fetchedAt: at, achievements: null, private: true })
+            } else {
+              const list = answer.kind === 'list' ? answer.achievements : []
+              // Shares only matter for what's left: perfect games skip that request.
+              const left = list.some((a) => a.unlockedAt === null)
+              const shares = left ? await api.getGlobalAchievementPercentages(game.appId) : new Map<string, number>()
+              const at = clock.now()
+              const achievements = list.map((a): Achievement => ({ ...a, globalPercent: shares.get(a.id) ?? null }))
+              records.set(game.appId, { total: achievements.length, checkedAt: at, fetchedAt: at, achievements, private: false })
+            }
+            fetched += 1
+            if (fetched % 20 === 0) void save()
+            onProgress?.(fetched, due.length)
+          } catch (e) {
+            error ??= errorText(e, 'The achievements could not be fetched.')
+          }
+        }
+      }
+      await Promise.all(Array.from({ length: Math.max(1, Math.min(concurrency, due.length)) }, worker))
+      await save()
+      return { checked, due: due.length, fetched, error }
+    },
+
+    /** One game's achievements for a detail view; null when nothing is known about them. */
+    async getAchievements(appId: number): Promise<GameAchievements | null> {
+      const [snapshot, client, records, storeRecords, storeNames] = await Promise.all([
+        repo.getSnapshot(),
+        repo.getClientSnapshot(),
+        repo.getAchievementRecords(),
+        repo.getStoreRecords(),
+        repo.getStoreNames(),
+      ])
+      const record = records.get(appId)
+      const game = snapshot === null ? undefined : libraryGames(snapshot, client).find((g) => g.appId === appId)
+      if (record === undefined || game === undefined) return null
+      const multiplayer = isMultiplayerGame(storeInfo(storeRecords.get(appId), storeNames))
+      const items = record.achievements?.map((a): AchievementItem => ({ ...a, maybeMultiplayer: multiplayer && looksMultiplayer(a) }))
+      const locked = (items ?? []).filter((a) => a.unlockedAt === null).sort((a, b) => (b.globalPercent ?? -1) - (a.globalPercent ?? -1))
+      const unlocked = (items ?? [])
+        .filter((a) => a.unlockedAt !== null)
+        .sort((a, b) => (b.unlockedAt?.getTime() ?? 0) - (a.unlockedAt?.getTime() ?? 0))
+      return {
+        summary: summarizeAchievements(record, game, multiplayer),
+        fetchedAt: record.fetchedAt,
+        achievements: items === undefined ? null : [...locked, ...unlocked],
+      }
+    },
+
     /** The stored library joined with local marks and the last Steam client read; null until the first refresh. */
     async getLibrary(): Promise<LibraryView | null> {
-      const [snapshot, marks, images, client, storeRecords, storeNames] = await Promise.all([
+      const [snapshot, marks, images, client, storeRecords, storeNames, achievementRecords] = await Promise.all([
         repo.getSnapshot(),
         repo.getMarks(),
         repo.getImages(),
         repo.getClientSnapshot(),
         repo.getStoreRecords(),
         repo.getStoreNames(),
+        repo.getAchievementRecords(),
       ])
       if (snapshot === null) return null
       const steam = steamInfoLookup(client, accountIdOf(snapshot.steamId))
@@ -317,6 +458,7 @@ export function createLibraryService({ api, storage, clock = systemClock, bridge
       const clientOnly = (client?.apps ?? []).filter((a) => isClientOnly(a, webApiIds)).map(clientGame)
       const entries = [...snapshot.games, ...clientOnly].map((game): LibraryEntry => {
         const info = steam(game.appId, !webApiIds.has(game.appId))
+        const store = storeInfo(storeRecords.get(game.appId), storeNames)
         return {
           game,
           mark: marks.get(game.appId) ?? null,
@@ -324,7 +466,8 @@ export function createLibraryService({ api, storage, clock = systemClock, bridge
           images: images.get(game.appId) ?? legacyImageUrls(game.appId),
           steam: info,
           triage: info === null || (info.inLibrary && info.kind === 'game'),
-          store: storeInfo(storeRecords.get(game.appId), storeNames),
+          store,
+          achievements: summarizeAchievements(achievementRecords.get(game.appId), game, isMultiplayerGame(store)),
         }
       })
       return {
@@ -416,6 +559,20 @@ function isClientOnly(app: ClientApp, webApiIds: ReadonlySet<number>): boolean {
 
 function clientOnlyApps(client: ClientSnapshot | null, webApiIds: ReadonlySet<number>): number[] {
   return (client?.apps ?? []).filter((a) => isClientOnly(a, webApiIds)).map((a) => a.appId)
+}
+
+/** Every game an entry exists for: the Web API's, then the ones only the client lists. */
+function libraryGames(snapshot: LibrarySnapshot, client: ClientSnapshot | null): OwnedGame[] {
+  const webApiIds = new Set(snapshot.games.map((g) => g.appId))
+  return [...snapshot.games, ...(client?.apps ?? []).filter((a) => isClientOnly(a, webApiIds)).map(clientGame)]
+}
+
+function isMultiplayerGame(store: StoreInfo | null): boolean {
+  return store?.playerModes.some(isMultiplayerMode) ?? false
+}
+
+function errorText(e: unknown, fallback: string): string {
+  return e instanceof Error ? e.message : fallback
 }
 
 /** An app only the client knows, shaped like a Web API game. */

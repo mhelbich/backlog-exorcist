@@ -1,5 +1,6 @@
 import { isSteamId64, type GameImageUrls, type OwnedGame, type SteamId64 } from '../domain/game.ts'
 import { isMark, type Mark, type MarkMap } from '../domain/mark.ts'
+import type { Achievement, AchievementRecord, AchievementRecords } from '../domain/achievements.ts'
 import type { ClientApp, ClientSnapshot, SteamClientCollection } from '../domain/steam-client.ts'
 import type { StoreCategory, StoreDetails, StoreNames, StoreRecord, StoreRecords, StoreReview } from '../domain/store.ts'
 import type { KeyValueStorage } from '../ports.ts'
@@ -20,6 +21,8 @@ const KEYS = {
   /** Store data per app, with its fetch time; separate from the snapshot so a refresh doesn't rewrite it (ADR 0011). */
   storeDetails: 'store.details.v1',
   storeNames: 'store.names.v1',
+  /** Achievement totals and lists per app (ADR 0015), separate like the store data. */
+  achievements: 'achievements.v1',
 } as const
 
 /** Serializes core state into a KeyValueStorage. Corrupt entries read as "absent" rather than crashing the app. */
@@ -168,6 +171,37 @@ export class LibraryRepository {
     )
   }
 
+  async getAchievementRecords(): Promise<Map<number, AchievementRecord>> {
+    const parsed = safeJson(await this.#storage.get(KEYS.achievements))
+    const records = new Map<number, AchievementRecord>()
+    if (!isRecord(parsed)) return records
+    for (const [appId, value] of Object.entries(parsed)) {
+      const id = Number(appId)
+      if (!isId(id) || !isRecord(value)) continue
+      const total = numberOrNull(value['total'])
+      const checkedAt = dateOrNull(value['checkedAt'])
+      if (total === null || checkedAt === null) continue
+      const list = value['achievements']
+      const achievements = Array.isArray(list) ? list.filter(isRecord).map(reviveAchievement).filter((a) => a !== null) : null
+      records.set(id, { total, checkedAt, fetchedAt: dateOrNull(value['fetchedAt']), achievements, private: value['private'] === true })
+    }
+    return records
+  }
+
+  async saveAchievementRecords(records: AchievementRecords): Promise<void> {
+    const out: Record<number, unknown> = {}
+    for (const [appId, { total, checkedAt, fetchedAt, achievements, private: isPrivate }] of records) {
+      out[appId] = {
+        total,
+        private: isPrivate,
+        checkedAt: checkedAt.toISOString(),
+        fetchedAt: fetchedAt?.toISOString() ?? null,
+        achievements: achievements?.map((a) => ({ ...a, unlockedAt: a.unlockedAt?.toISOString() ?? null })) ?? null,
+      }
+    }
+    await this.#storage.set(KEYS.achievements, JSON.stringify(out))
+  }
+
   async clear(): Promise<void> {
     await Promise.all(Object.values(KEYS).map((key) => this.#storage.delete(key)))
   }
@@ -191,6 +225,24 @@ function isId(value: unknown): value is number {
 
 function numberOrNull(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null
+}
+
+function dateOrNull(value: unknown): Date | null {
+  if (typeof value !== 'string') return null
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? null : date
+}
+
+function reviveAchievement(raw: Record<string, unknown>): Achievement | null {
+  const { id, name, description } = raw
+  if (typeof id !== 'string' || id === '') return null
+  return {
+    id,
+    name: typeof name === 'string' ? name : id,
+    description: typeof description === 'string' ? description : '',
+    unlockedAt: dateOrNull(raw['unlockedAt']),
+    globalPercent: numberOrNull(raw['globalPercent']),
+  }
 }
 
 function strings(value: unknown): string[] {

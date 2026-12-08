@@ -1,3 +1,4 @@
+import type { PlayerAchievementsAnswer } from './domain/achievements.ts'
 import type { GameImageUrls, OwnedGame, SteamId64 } from './domain/game.ts'
 import type { SteamClientState, SteamClientStatus } from './domain/steam-client.ts'
 import type { StoreCategory, StoreDetails } from './domain/store.ts'
@@ -39,6 +40,12 @@ export interface SteamWebApi {
   getStoreDetails(appIds: readonly number[]): Promise<Map<number, StoreDetails | null>>
   /** Display names for tag and category IDs. */
   getStoreNames(): Promise<{ tags: Map<number, string>; categories: Map<number, StoreCategory> }>
+  /** How many achievements each game has, batched; games without any map to 0. */
+  getAchievementTotals(steamId: SteamId64, appIds: readonly number[]): Promise<Map<number, number>>
+  /** The user's achievements in one game; `none` when it has none, `private` when the game is marked private in Steam. */
+  getPlayerAchievements(steamId: SteamId64, appId: number): Promise<PlayerAchievementsAnswer>
+  /** Share of all players per achievement (API name → 0 to 100); empty when the game has none. */
+  getGlobalAchievementPercentages(appId: number): Promise<Map<string, number>>
 }
 
 /**

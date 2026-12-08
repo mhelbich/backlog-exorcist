@@ -12,6 +12,10 @@ const error = ref<string | null>(null)
 const enriching = ref<{ done: number; total: number } | null>(null)
 /** Why the last store data fetch stopped early; it's retried on the next load or refresh. */
 const enrichError = ref<string | null>(null)
+/** Achievement lists being fetched in the background: games done and due. Null when idle. */
+const syncingAchievements = ref<{ done: number; total: number } | null>(null)
+/** Why the last achievement fetch stopped early; it's retried on the next load or refresh. */
+const achievementsError = ref<string | null>(null)
 
 async function run(flag: Ref<boolean>, task: () => Promise<void>): Promise<boolean> {
   flag.value = true
@@ -34,7 +38,7 @@ async function load(): Promise<void> {
     steamId.value = id
     view.value = current
   })
-  if (ok) void enrich()
+  if (ok) void background()
 }
 
 /**
@@ -55,6 +59,30 @@ async function enrich(): Promise<void> {
   }
 }
 
+/**
+ * Achievement totals (at most daily) and lists for games played since the last fetch (ADR 0015),
+ * in the background. Cheap when nothing is due.
+ */
+async function syncAchievements(): Promise<void> {
+  if (!inDesktopApp || syncingAchievements.value !== null || view.value === null) return
+  syncingAchievements.value = { done: 0, total: 0 }
+  try {
+    const result = await library.syncAchievements({ onProgress: (done, total) => (syncingAchievements.value = { done, total }) })
+    achievementsError.value = result.error
+    if (result.checked > 0 || result.fetched > 0) view.value = await library.getLibrary()
+  } catch (e) {
+    achievementsError.value = errorMessage(e)
+  } finally {
+    syncingAchievements.value = null
+  }
+}
+
+/** Store data first (tags drive the multiplayer check), then achievements. */
+async function background(): Promise<void> {
+  await enrich()
+  await syncAchievements()
+}
+
 export function useLibrary() {
   return {
     view: readonly(view),
@@ -64,6 +92,8 @@ export function useLibrary() {
     readingSteam: readonly(readingSteam),
     enriching: readonly(enriching),
     enrichError: readonly(enrichError),
+    syncingAchievements: readonly(syncingAchievements),
+    achievementsError: readonly(achievementsError),
     error,
     load,
 
@@ -73,7 +103,7 @@ export function useLibrary() {
         await library.refresh()
         view.value = await library.getLibrary()
       })
-      if (ok) void enrich()
+      if (ok) void background()
       return ok
     },
 
@@ -84,7 +114,7 @@ export function useLibrary() {
         view.value = await library.getLibrary()
       })
       // Apps only the client lists may be new: fetch their store data.
-      if (ok) void enrich()
+      if (ok) void background()
       return ok
     },
 
