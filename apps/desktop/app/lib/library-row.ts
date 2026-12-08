@@ -1,4 +1,4 @@
-import { statusesOf, type Acquisition, type AchievementSummary, type AppKind, type LibraryEntry, type Mark, type PlaytimeBucket, type ResolvedStatus, type StorePrice, type StoreReview } from '@backlog-exorcist/core'
+import { statusesOf, type Acquisition, type AchievementSummary, type AppKind, type JunkScore, type LibraryEntry, type Mark, type PlaytimeBucket, type ResolvedStatus, type StorePrice, type StoreReview } from '@backlog-exorcist/core'
 
 /** One library table row: a library entry with its queued Steam changes, flattened for display. */
 export interface Row {
@@ -37,6 +37,8 @@ export interface Row {
   delisted: boolean
   /** Not sold in the store country (sold elsewhere). */
   regionBlocked: boolean
+  /** How likely it is junk (ADR 0018); null for marked games and apps outside triage. */
+  junk: JunkScore | null
 }
 
 export interface PendingForApp {
@@ -74,6 +76,7 @@ export function toRow(e: LibraryEntry, pending: PendingForApp | undefined, statu
     price: e.store?.price ?? null,
     delisted: e.delisted,
     regionBlocked: e.store?.regionBlocked ?? false,
+    junk: e.junk,
   }
 }
 
