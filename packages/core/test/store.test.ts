@@ -9,6 +9,7 @@ import {
   LibraryRepository,
   namesNeeded,
   parseStoreCategories,
+  parseRegionBlocked,
   parseStoreDetails,
   parseTagList,
   STORE_ITEMS_BATCH,
@@ -127,9 +128,9 @@ describe('isStale', () => {
   it('is true for missing records and those at least a week old', () => {
     const now = new Date('2026-12-08T00:00:00Z')
     expect(isStale(undefined, now)).toBe(true)
-    expect(isStale({ fetchedAt: new Date('2026-12-01T00:00:00Z'), details: null }, now)).toBe(true)
-    expect(isStale({ fetchedAt: new Date('2026-12-02T00:00:00Z'), details: null }, now)).toBe(false)
-    expect(isStale({ fetchedAt: new Date('2026-12-07T00:00:00Z'), details: null }, now, 1)).toBe(true)
+    expect(isStale({ fetchedAt: new Date('2026-12-01T00:00:00Z'), details: null, regionChecked: true }, now)).toBe(true)
+    expect(isStale({ fetchedAt: new Date('2026-12-02T00:00:00Z'), details: null, regionChecked: true }, now)).toBe(false)
+    expect(isStale({ fetchedAt: new Date('2026-12-07T00:00:00Z'), details: null, regionChecked: true }, now, 1)).toBe(true)
   })
 
   it('is true for data fetched before prices, and for prices of another store country', () => {
@@ -271,6 +272,7 @@ describe('enrich', () => {
       free: false,
       description: null,
       price: { country: 'DE', finalCents: 245, formatted: '2,45€', originalCents: 979, formattedOriginal: '9,79€', discountPct: 75 },
+      regionBlocked: false,
     })
     // Prices for the store country of the last Steam read.
     expect(http.requests.some((u) => u.searchParams.get('input_json')?.includes('"country_code":"DE"'))).toBe(true)
@@ -360,5 +362,40 @@ describe('isDelisted', () => {
     const { unlisted, ...before } = portalDetails()
     expect(unlisted).toBe(false)
     expect(isStale({ fetchedAt: new Date('2026-12-07T00:00:00Z'), details: before }, new Date('2026-12-08T00:00:00Z'))).toBe(true)
+  })
+})
+
+describe('region-blocked apps', () => {
+  // Recorded on 2026-12-08: Max Payne (12140) in DE answers like an unknown app, with the restriction flag.
+  const blockedInDe = { response: { store_items: [{ item_type: 0, id: 12140, success: 15, visible: false, unvailable_for_country_restriction: true, appid: 0 }, { id: 999999, success: 15, visible: false, appid: 0 }] } }
+  const soldInUs = {
+    response: {
+      store_items: [
+        { id: 12140, success: 1, visible: true, appid: 12140, reviews: { summary_filtered: { review_count: 12940, percent_positive: 88, review_score: 8, review_score_label: 'Very Positive' } }, best_purchase_option: { final_price_in_cents: '349', formatted_final_price: '$3.49' } },
+      ],
+    },
+  }
+
+  it('finds apps blocked in the asked country, not apps the store doesn’t know', () => {
+    expect(parseRegionBlocked(blockedInDe)).toEqual([12140])
+  })
+
+  it('takes details of blocked apps from the US store, without a price', async () => {
+    const http = new FakeHttpClient().on((url) => {
+      const input = url.searchParams.get('input_json') ?? ''
+      return { status: 200, body: input.includes('"country_code":"US"') ? soldInUs : blockedInDe }
+    })
+    const api = createSteamWebApi({ http, apiKey: () => Promise.resolve(TEST_KEY) })
+    const details = await api.getStoreDetails([12140, 999999], 'DE')
+    expect(details.get(12140)).toMatchObject({ regionBlocked: true, price: null, review: { percent: 88 } })
+    expect(details.get(999999)).toBeNull()
+    expect(isDelisted({ fetchedAt: new Date(), details: details.get(12140) ?? null })).toBe(false)
+  })
+
+  it('fetches unknown apps from before the check once more', () => {
+    const now = new Date('2026-12-08T00:00:00Z')
+    const fetchedAt = new Date('2026-12-07T00:00:00Z')
+    expect(isStale({ fetchedAt, details: null }, now)).toBe(true)
+    expect(isStale({ fetchedAt, details: null, regionChecked: true }, now)).toBe(false)
   })
 })

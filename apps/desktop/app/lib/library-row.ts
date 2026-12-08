@@ -35,6 +35,8 @@ export interface Row {
   price: StorePrice | null
   /** No longer in the Steam store (unlisted, or unknown to the store). */
   delisted: boolean
+  /** Not sold in the store country (sold elsewhere). */
+  regionBlocked: boolean
 }
 
 export interface PendingForApp {
@@ -71,6 +73,7 @@ export function toRow(e: LibraryEntry, pending: PendingForApp | undefined, statu
     acquisition: e.acquisition,
     price: e.store?.price ?? null,
     delisted: e.delisted,
+    regionBlocked: e.store?.regionBlocked ?? false,
   }
 }
 

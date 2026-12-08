@@ -147,17 +147,19 @@ export class LibraryRepository {
       const fetchedAt = new Date(value['fetchedAt'])
       if (Number.isNaN(fetchedAt.getTime())) continue
       const details = value['details']
-      if (details === null) records.set(id, { fetchedAt, details: null })
-      else if (isRecord(details)) records.set(id, { fetchedAt, details: reviveStoreDetails(details) })
+      const regionChecked = value['regionChecked'] === true ? { regionChecked: true } : {}
+      if (details === null) records.set(id, { fetchedAt, details: null, ...regionChecked })
+      else if (isRecord(details)) records.set(id, { fetchedAt, details: reviveStoreDetails(details), ...regionChecked })
     }
     return records
   }
 
   async saveStoreRecords(records: StoreRecords): Promise<void> {
     const out: Record<number, unknown> = {}
-    for (const [appId, { fetchedAt, details }] of records) {
+    for (const [appId, { fetchedAt, details, regionChecked }] of records) {
       out[appId] = {
         fetchedAt: fetchedAt.toISOString(),
+        ...(regionChecked === true ? { regionChecked: true } : {}),
         details: details === null ? null : { ...details, releasedAt: details.releasedAt?.toISOString() ?? null },
       }
     }
@@ -351,6 +353,7 @@ function reviveStoreDetails(raw: Record<string, unknown>): StoreDetails {
     // Absent: fetched before prices, so the next enrich fetches it again (isStale).
     ...('price' in raw ? { price: isRecord(raw['price']) ? revivePrice(raw['price']) : null } : {}),
     ...('unlisted' in raw ? { unlisted: raw['unlisted'] === true } : {}),
+    ...(raw['regionBlocked'] === true ? { regionBlocked: true } : {}),
   }
 }
 
