@@ -1,5 +1,11 @@
-import type { LibraryView, Mark, SteamId64 } from '@backlog-exorcist/core'
-import { errorMessage, inDesktopApp, library } from '~/lib/services'
+import type { LibraryView, Mark, SteamClientStatus, SteamId64 } from '@backlog-exorcist/core'
+import { errorMessage, inDesktopApp, library, steamSync } from '~/lib/services'
+
+/** What a Sync did besides the Web API fetch: the client's state, and whether it was read. */
+export interface SyncOutcome {
+  readonly steam: SteamClientStatus['kind']
+  readonly steamRead: boolean
+}
 
 // Module-level state: this is a client-only SPA, so one shared instance is fine.
 const view = ref<LibraryView | null>(null)
@@ -107,15 +113,28 @@ export function useLibrary() {
       return ok
     },
 
-    /** Read apps, hidden status and collections from the Steam client (needs debug mode). Read only. */
-    readFromSteam: async () => {
-      const ok = await run(readingSteam, async () => {
-        await library.readFromSteam()
+    /**
+     * One Sync: owned games and playtime from the Web API, then apps, hidden status and collections
+     * from the Steam client when it runs in debug mode (skipped otherwise; read only). Store data and
+     * achievements follow in the background. Null when the Web API fetch failed (see `error`).
+     */
+    sync: async (): Promise<SyncOutcome | null> => {
+      const ok = await run(refreshing, async () => {
+        await library.refresh()
         view.value = await library.getLibrary()
       })
+      if (!ok) return null
+      const steam = (await steamSync.status().catch(() => null))?.kind ?? 'unavailable'
+      let steamRead = false
+      if (steam === 'ready') {
+        steamRead = await run(readingSteam, async () => {
+          await library.readFromSteam()
+          view.value = await library.getLibrary()
+        })
+      }
       // Apps only the client lists may be new: fetch their store data.
-      if (ok) void background()
-      return ok
+      void background()
+      return { steam, steamRead }
     },
 
     connectProfile: (input: string) =>

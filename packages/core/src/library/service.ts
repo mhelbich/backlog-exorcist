@@ -22,6 +22,7 @@ import {
   type AchievementSummary,
   type SchemaAchievement,
 } from '../domain/achievements.ts'
+import { logoDue, toGameLogo, type GameLogo, type LogoRecord } from '../domain/logo.ts'
 import type { Mark } from '../domain/mark.ts'
 import {
   appKind,
@@ -476,6 +477,27 @@ export function createLibraryService({ api, storage, clock = systemClock, bridge
         fetchedAt: record.fetchedAt,
         groups: record.achievements === null ? null : achievementGroups(record.achievements, record.sets, multiplayer),
       }
+    },
+
+    /**
+     * The game's library logo for its details: the stored one, looked up in the Steam client when
+     * it's missing or old and Steam runs in debug mode. Cosmetic: a failed lookup keeps what's stored.
+     */
+    async getLogo(appId: number): Promise<GameLogo | null> {
+      const stored = (await repo.getLogoRecords()).get(appId)
+      if (!bridge || !logoDue(stored, clock.now())) return stored?.logo ?? null
+      let record: LogoRecord
+      try {
+        const raw = await bridge.appLogo(appId)
+        record = { logo: raw === null ? null : toGameLogo(appId, raw), fetchedAt: clock.now() }
+      } catch {
+        return stored?.logo ?? null
+      }
+      // Read again: other games' lookups may have finished meanwhile.
+      const records = await repo.getLogoRecords()
+      records.set(appId, record)
+      await repo.saveLogoRecords(records)
+      return record.logo
     },
 
     /** The stored library joined with local marks and the last Steam client read; null until the first refresh. */

@@ -47,9 +47,9 @@ const lines = computed<Line[]>(() => {
     const { done, total } = syncingAchievements.value
     out.push({ key: 'ach', icon: 'i-lucide-loader-circle', spin: true, text: total > 0 ? `Achievements ${done}/${total}` : 'Checking achievements' })
   }
-  if (enrichError.value) out.push({ key: 'store-error', icon: 'i-lucide-triangle-alert', tone: 'warning', text: 'Store data incomplete', tooltip: `${enrichError.value} It's tried again on the next refresh.` })
+  if (enrichError.value) out.push({ key: 'store-error', icon: 'i-lucide-triangle-alert', tone: 'warning', text: 'Store data incomplete', tooltip: `${enrichError.value} It's tried again on the next sync.` })
   if (achievementsError.value) {
-    out.push({ key: 'ach-error', icon: 'i-lucide-triangle-alert', tone: 'warning', text: 'Achievements incomplete', tooltip: `${achievementsError.value} It's tried again on the next refresh.` })
+    out.push({ key: 'ach-error', icon: 'i-lucide-triangle-alert', tone: 'warning', text: 'Achievements incomplete', tooltip: `${achievementsError.value} It's tried again on the next sync.` })
   }
   return out
 })
