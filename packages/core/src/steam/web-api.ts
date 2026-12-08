@@ -356,7 +356,7 @@ export function parseStoreImages(body: unknown): Map<number, GameImageUrls> {
       typeof name === 'string' && SAFE_ASSET.test(name) ? STORE_ASSETS + format.replace('${FILENAME}', name) : null
     const header = url(field(assets, 'header'))
     if (header === null) continue
-    images.set(appId, { header, capsule: url(field(assets, 'library_capsule')) })
+    images.set(appId, { header, capsule: url(field(assets, 'library_capsule')), hero: url(field(assets, 'library_hero')) })
   }
   return images
 }

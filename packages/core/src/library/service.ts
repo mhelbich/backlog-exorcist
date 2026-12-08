@@ -362,6 +362,18 @@ export function createLibraryService({ api, storage, clock = systemClock, bridge
       } catch (e) {
         error ??= e instanceof Error ? e.message : 'The tag names could not be fetched.'
       }
+
+      // Image URLs stored before hero art was fetched: look them up again (cosmetic, so failures are ignored).
+      // Apps the store doesn't return get `hero: null`, so they aren't asked about on every run.
+      const withoutHero = [...(await repo.getImages())].filter(([, urls]) => urls.hero === undefined).map(([id]) => id)
+      if ((await updateImages(withoutHero)) !== null && withoutHero.length > 0) {
+        const images = new Map(await repo.getImages())
+        for (const id of withoutHero) {
+          const urls = images.get(id)
+          if (urls && urls.hero === undefined) images.set(id, { ...urls, hero: null })
+        }
+        await repo.saveImages(images)
+      }
       return { due: due.length, fetched, unknown, error }
     },
 

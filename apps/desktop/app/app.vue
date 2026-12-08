@@ -8,7 +8,7 @@ const links = computed(() => [
     icon: 'i-lucide-folder-sync',
     to: '/steam',
     // The number of queued changes, so they aren't forgotten.
-    ...(count.value > 0 ? { badge: { label: String(count.value), color: 'primary' as const } } : {}),
+    ...(count.value > 0 ? { badge: { label: String(count.value), color: 'primary' as const, variant: 'subtle' as const } } : {}),
   },
   { label: 'Settings', icon: 'i-lucide-settings', to: '/settings' },
 ])
@@ -16,15 +16,38 @@ const links = computed(() => [
 
 <template>
   <UApp>
-    <div class="flex h-screen flex-col">
-      <header class="flex items-center gap-6 border-b border-default px-4 py-2">
-        <span class="font-semibold tracking-tight">Backlog Exorcist</span>
-        <UNavigationMenu :items="links" />
-        <div class="ml-auto"><ThemePicker /></div>
-      </header>
-      <main class="flex min-h-0 flex-1 flex-col overflow-auto p-4">
-        <NuxtPage />
-      </main>
-    </div>
+    <!-- App shell (Nuxt UI dashboard): a sidebar with navigation and status, and one panel per page that fills the
+         window. The sidebar's width and collapsed state are kept in localStorage (cookies are unreliable in the webview). -->
+    <UDashboardGroup storage="local" storage-key="bx.shell.v1" unit="rem">
+      <UDashboardSidebar
+        id="sidebar"
+        collapsible
+        resizable
+        :default-size="14"
+        :min-size="12"
+        :max-size="20"
+        :collapsed-size="4"
+        :ui="{ footer: 'flex-col items-stretch gap-3 border-t border-default py-3' }"
+      >
+        <template #header="{ collapsed }">
+          <UIcon name="i-lucide-ghost" class="size-5 shrink-0 text-primary" />
+          <span v-if="!collapsed" class="truncate font-semibold tracking-tight">Backlog Exorcist</span>
+        </template>
+
+        <template #default="{ collapsed }">
+          <UNavigationMenu :items="links" orientation="vertical" :collapsed="collapsed" tooltip />
+        </template>
+
+        <template #footer="{ collapsed }">
+          <SidebarStatus :collapsed="collapsed" />
+          <div class="flex items-center gap-1" :class="collapsed ? 'flex-col' : ''">
+            <ThemePicker />
+            <UDashboardSidebarCollapse :class="collapsed ? '' : 'ml-auto'" />
+          </div>
+        </template>
+      </UDashboardSidebar>
+
+      <NuxtPage />
+    </UDashboardGroup>
   </UApp>
 </template>

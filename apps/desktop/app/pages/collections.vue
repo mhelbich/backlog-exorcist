@@ -94,105 +94,107 @@ const games = (n: number) => `${n} game${n === 1 ? '' : 's'}`
 </script>
 
 <template>
-  <div class="mx-auto flex w-full max-w-3xl flex-col gap-6">
-    <UAlert
-      v-if="!inDesktopApp"
-      color="warning"
-      variant="subtle"
-      icon="i-lucide-monitor-x"
-      title="Not running inside the desktop app"
-      description="Collections come from the Steam client. Start the app with `pnpm desktop`."
-    />
+  <PagePanel id="collections" title="Collections" icon="i-lucide-folders">
+    <div class="mx-auto flex w-full max-w-3xl flex-col gap-6">
+      <UAlert
+        v-if="!inDesktopApp"
+        color="warning"
+        variant="subtle"
+        icon="i-lucide-monitor-x"
+        title="Not running inside the desktop app"
+        description="Collections come from the Steam client. Start the app with `pnpm desktop`."
+      />
 
-    <UCard>
-      <template #header>
-        <div class="flex items-center justify-between gap-4">
-          <div>
-            <h2 class="font-semibold">Collections</h2>
-            <p class="text-sm text-muted">
-              Edits are queued and applied on the Steam page, like changes to games. Deleting a collection keeps its games.
-            </p>
+      <UCard>
+        <template #header>
+          <div class="flex items-center justify-between gap-4">
+            <div>
+              <h2 class="font-semibold">Collections</h2>
+              <p class="text-sm text-muted">
+                Edits are queued and applied on the Steam page, like changes to games. Deleting a collection keeps its games.
+              </p>
+            </div>
+            <UButton icon="i-lucide-folder-plus" :disabled="!view?.steamReadAt" class="shrink-0" @click="openCreate">New collection</UButton>
           </div>
-          <UButton icon="i-lucide-folder-plus" :disabled="!view?.steamReadAt" class="shrink-0" @click="openCreate">New collection</UButton>
-        </div>
-      </template>
+        </template>
 
-      <p v-if="loading" class="text-sm text-muted">Loading…</p>
-      <p v-else-if="!view?.steamReadAt" class="text-sm text-muted">
-        No collections yet: read from Steam in the library first (needs debug mode, see the Steam page).
-      </p>
-      <p v-else-if="rows.length === 0" class="text-sm text-muted">Steam has no collections of yours.</p>
+        <p v-if="loading" class="text-sm text-muted">Loading…</p>
+        <p v-else-if="!view?.steamReadAt" class="text-sm text-muted">
+          No collections yet: read from Steam in the library first (needs debug mode, see the Steam page).
+        </p>
+        <p v-else-if="rows.length === 0" class="text-sm text-muted">Steam has no collections of yours.</p>
 
-      <ul v-else class="divide-y divide-default">
-        <li v-for="row in rows" :key="row.key" class="flex items-center gap-3 py-2">
-          <UIcon
-            :name="row.info?.dynamic ? 'i-lucide-folder-search' : row.info?.id === 'favorite' ? 'i-lucide-star' : 'i-lucide-folder'"
-            class="size-4 shrink-0 text-muted"
-          />
-          <div class="flex min-w-0 flex-1 flex-col">
-            <span class="truncate text-sm font-medium" :class="{ 'text-muted line-through': row.edit?.kind === 'delete' }">
-              <template v-if="row.edit?.kind === 'rename'">
-                <span class="text-muted line-through">{{ row.name }}</span> → {{ row.edit.to }}
+        <ul v-else class="divide-y divide-default">
+          <li v-for="row in rows" :key="row.key" class="flex items-center gap-3 py-2">
+            <UIcon
+              :name="row.info?.dynamic ? 'i-lucide-folder-search' : row.info?.id === 'favorite' ? 'i-lucide-star' : 'i-lucide-folder'"
+              class="size-4 shrink-0 text-muted"
+            />
+            <div class="flex min-w-0 flex-1 flex-col">
+              <span class="truncate text-sm font-medium" :class="{ 'text-muted line-through': row.edit?.kind === 'delete' }">
+                <template v-if="row.edit?.kind === 'rename'">
+                  <span class="text-muted line-through">{{ row.name }}</span> → {{ row.edit.to }}
+                </template>
+                <template v-else>{{ row.name }}</template>
+              </span>
+              <span class="text-xs text-muted">
+                {{ row.info ? games(row.info.size) : 'empty' }}
+                <template v-if="row.queuedGames > 0"> · {{ row.queuedGames }} queued game change{{ row.queuedGames === 1 ? '' : 's' }}</template>
+              </span>
+            </div>
+
+            <UBadge v-if="row.info?.dynamic" color="neutral" variant="subtle" size="sm">Dynamic, read only</UBadge>
+            <UBadge v-else-if="row.info && !row.info.writable" color="neutral" variant="subtle" size="sm">System</UBadge>
+            <UBadge v-if="row.edit" color="primary" variant="outline" size="sm" icon="i-lucide-clock">
+              {{ row.edit.kind === 'create' ? 'New' : row.edit.kind === 'rename' ? 'Rename' : 'Delete' }}
+            </UBadge>
+
+            <div class="flex items-center gap-1">
+              <UButton
+                v-if="row.edit"
+                size="sm"
+                color="neutral"
+                variant="ghost"
+                icon="i-lucide-undo-2"
+                :aria-label="`Discard: ${describeEdit(row.edit)}`"
+                @click="discardEdits([row.edit])"
+              >
+                Undo
+              </UButton>
+              <template v-if="row.info?.writable && row.edit?.kind !== 'delete'">
+                <UButton size="sm" color="neutral" variant="ghost" icon="i-lucide-pencil" :aria-label="`Rename ${row.name}`" @click="openRename(row)" />
+                <UButton size="sm" color="error" variant="ghost" icon="i-lucide-trash-2" :aria-label="`Delete ${row.name}`" @click="openDelete(row)" />
               </template>
-              <template v-else>{{ row.name }}</template>
-            </span>
-            <span class="text-xs text-muted">
-              {{ row.info ? games(row.info.size) : 'empty' }}
-              <template v-if="row.queuedGames > 0"> · {{ row.queuedGames }} queued game change{{ row.queuedGames === 1 ? '' : 's' }}</template>
-            </span>
-          </div>
+            </div>
+          </li>
+        </ul>
+      </UCard>
 
-          <UBadge v-if="row.info?.dynamic" color="neutral" variant="subtle" size="sm">Dynamic, read only</UBadge>
-          <UBadge v-else-if="row.info && !row.info.writable" color="neutral" variant="subtle" size="sm">System</UBadge>
-          <UBadge v-if="row.edit" color="primary" variant="outline" size="sm" icon="i-lucide-clock">
-            {{ row.edit.kind === 'create' ? 'New' : row.edit.kind === 'rename' ? 'Rename' : 'Delete' }}
-          </UBadge>
-
-          <div class="flex items-center gap-1">
-            <UButton
-              v-if="row.edit"
-              size="sm"
-              color="neutral"
-              variant="ghost"
-              icon="i-lucide-undo-2"
-              :aria-label="`Discard: ${describeEdit(row.edit)}`"
-              @click="discardEdits([row.edit])"
-            >
-              Undo
-            </UButton>
-            <template v-if="row.info?.writable && row.edit?.kind !== 'delete'">
-              <UButton size="sm" color="neutral" variant="ghost" icon="i-lucide-pencil" :aria-label="`Rename ${row.name}`" @click="openRename(row)" />
-              <UButton size="sm" color="error" variant="ghost" icon="i-lucide-trash-2" :aria-label="`Delete ${row.name}`" @click="openDelete(row)" />
-            </template>
+      <UModal
+        v-model:open="dialogOpen"
+        :title="dialog.kind === 'create' ? 'New collection' : dialog.kind === 'rename' ? `Rename “${dialog.row?.name}”` : `Delete “${dialog.row?.name}”?`"
+        :description="
+          dialog.kind === 'delete'
+            ? `Steam deletes the collection when you apply. Its ${games(dialog.row?.info?.size ?? 0)} stay in your library, and queued changes for it are dropped.`
+            : 'Queued until you apply it on the Steam page.'
+        "
+      >
+        <template #body>
+          <form v-if="dialog.kind !== 'delete'" class="flex flex-col gap-2" @submit.prevent="confirm">
+            <div class="flex gap-2">
+              <UInput v-model="dialog.name" placeholder="Collection name" :maxlength="MAX_COLLECTION_NAME" autofocus class="flex-1" />
+              <UButton type="submit" :disabled="dialog.name.trim() === '' || problem !== null">
+                {{ dialog.kind === 'create' ? 'Create' : 'Rename' }}
+              </UButton>
+            </div>
+            <p v-if="problem" class="text-xs text-error">{{ problem }}</p>
+          </form>
+          <div v-else class="flex justify-end gap-2">
+            <UButton color="neutral" variant="ghost" @click="dialog.kind = null">Cancel</UButton>
+            <UButton color="error" icon="i-lucide-trash-2" @click="confirm">Delete collection</UButton>
           </div>
-        </li>
-      </ul>
-    </UCard>
-
-    <UModal
-      v-model:open="dialogOpen"
-      :title="dialog.kind === 'create' ? 'New collection' : dialog.kind === 'rename' ? `Rename “${dialog.row?.name}”` : `Delete “${dialog.row?.name}”?`"
-      :description="
-        dialog.kind === 'delete'
-          ? `Steam deletes the collection when you apply. Its ${games(dialog.row?.info?.size ?? 0)} stay in your library, and queued changes for it are dropped.`
-          : 'Queued until you apply it on the Steam page.'
-      "
-    >
-      <template #body>
-        <form v-if="dialog.kind !== 'delete'" class="flex flex-col gap-2" @submit.prevent="confirm">
-          <div class="flex gap-2">
-            <UInput v-model="dialog.name" placeholder="Collection name" :maxlength="MAX_COLLECTION_NAME" autofocus class="flex-1" />
-            <UButton type="submit" :disabled="dialog.name.trim() === '' || problem !== null">
-              {{ dialog.kind === 'create' ? 'Create' : 'Rename' }}
-            </UButton>
-          </div>
-          <p v-if="problem" class="text-xs text-error">{{ problem }}</p>
-        </form>
-        <div v-else class="flex justify-end gap-2">
-          <UButton color="neutral" variant="ghost" @click="dialog.kind = null">Cancel</UButton>
-          <UButton color="error" icon="i-lucide-trash-2" @click="confirm">Delete collection</UButton>
-        </div>
-      </template>
-    </UModal>
-  </div>
+        </template>
+      </UModal>
+    </div>
+  </PagePanel>
 </template>

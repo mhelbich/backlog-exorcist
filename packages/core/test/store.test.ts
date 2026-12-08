@@ -187,6 +187,29 @@ describe('enrich', () => {
     await expect(empty.enrich()).resolves.toEqual({ due: 0, fetched: 0, unknown: 0, error: null })
   })
 
+  it('looks up hero art once for image URLs stored before it, without the outdated legacy URL', async () => {
+    await storage.set(
+      'library.images.v1',
+      JSON.stringify({ [PORTAL]: { header: 'https://example.test/400.jpg', capsule: null }, [WARFRAME]: { header: 'https://example.test/w.jpg', capsule: null, hero: null } }),
+    )
+    expect((await entry(PORTAL))?.images.hero).toBeUndefined()
+    const imageLookups = (from: number) =>
+      http.requests
+        .slice(from)
+        .map((u) => u.searchParams.get('input_json') ?? '')
+        .filter((input) => input.includes('include_assets'))
+        .map((input) => (JSON.parse(input) as { ids: { appid: number }[] }).ids.map((i) => i.appid))
+
+    let from = http.requests.length
+    await library.enrich()
+    expect(imageLookups(from)).toEqual([[PORTAL]])
+    // The store didn't return it, so it's marked as having none and not asked about again.
+    expect((await entry(PORTAL))?.images.hero).toBeNull()
+    from = http.requests.length
+    await library.enrich()
+    expect(imageLookups(from)).toEqual([])
+  })
+
   it('fetches store data for the Web API games and the apps only the client lists', async () => {
     const before = (await library.getLibrary())?.storeMissing
     const progress: [number, number][] = []

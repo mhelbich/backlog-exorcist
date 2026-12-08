@@ -90,9 +90,12 @@ export class LibraryRepository {
     for (const [appId, value] of Object.entries(parsed)) {
       const id = Number(appId)
       if (!Number.isInteger(id) || !isRecord(value)) continue
-      const { header, capsule } = value
+      const { header, capsule, hero } = value
       if (typeof header !== 'string') continue
-      images.set(id, { header, capsule: typeof capsule === 'string' ? capsule : null })
+      const urls: GameImageUrls = { header, capsule: typeof capsule === 'string' ? capsule : null }
+      // No hero key: stored before hero art was fetched. The legacy hero URL serves outdated art for many games,
+      // so it isn't used here; enrich() fetches the real one.
+      images.set(id, typeof hero === 'string' || hero === null ? { ...urls, hero } : urls)
     }
     return images
   }
