@@ -199,6 +199,7 @@ async function restart() {
           <div class="flex items-center gap-2">
             <UBadge v-if="status?.kind === 'ready'" color="success" variant="subtle" icon="i-lucide-plug-zap">Connected</UBadge>
             <UBadge v-else-if="status?.kind === 'unavailable'" color="neutral" variant="subtle">Not in debug mode</UBadge>
+            <UBadge v-else-if="status?.kind === 'loading'" color="neutral" variant="subtle">Loading</UBadge>
             <UBadge v-else-if="status?.kind === 'api-changed'" color="error" variant="subtle">Client changed</UBadge>
             <UButton
               icon="i-lucide-refresh-cw"
@@ -243,6 +244,11 @@ async function restart() {
           </template>
         </UCollapsible>
       </div>
+
+      <p v-else-if="status?.kind === 'loading'" class="text-sm">
+        Steam is in debug mode but still loading your library. Wait until its library shows your collections, then click
+        <em>Check again</em>.
+      </p>
 
       <UAlert
         v-else-if="status?.kind === 'api-changed'"

@@ -28,6 +28,7 @@ Unofficial, used for writes ([ADR 0004](adr/0004-write-via-steam-client-devtools
 
 **Reading** (no API key needed)
 - `collectionStore.userCollections`: every collection in the sidebar, including system ones (`favorite`, `uncategorized`, `type-music`, ...). User collections have IDs like `uc-<random>`. Useful fields: `id`, `displayName`, `bIsDynamic`, `bIsEditable`, `allApps` (app overview objects).
+- **Don't read `userCollections`.** It's a keep-alive MobX computed over a plain field (`m_mapCollectionsFromStorage`), so it tracks no dependencies. Read once before Steam has loaded the collections from cloud storage, it throws `TypeError: Cannot read properties of undefined (reading 'values')` and keeps throwing that cached error until Steam restarts (seen 2026-12-08 on a fresh Steam install, where the app's status check ran while Steam was loading). The app reads `collectionStore.collectionsFromStorage` instead: a plain getter, `undefined` while loading, then a MobX map of the stored collections (user ones, `favorite`, `hidden`). `appStore.allApps` is also a keep-alive computed, but it tracks the app map and recovers by itself.
 - `collectionStore.GetCollection('hidden')` holds the hidden games; `collectionStore.BIsHidden(appId)` checks one game.
 - `appStore.GetAppOverviewByAppID(appId)`: app details as the client sees them (`display_name`, ...).
 - `appStore.BIsAppPrivate(appId)`: private status (read only).

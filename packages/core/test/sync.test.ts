@@ -362,7 +362,7 @@ describe('pending changes', () => {
 
     it('waits in debug mode until the client has loaded', async () => {
       const sync = createSteamSyncService({ bridge, library, storage })
-      bridge.afterRestart = [{ kind: 'api-changed', missing: ['appStore.allApps'] }, { kind: 'unavailable' }, { kind: 'ready' }]
+      bridge.afterRestart = [{ kind: 'unavailable' }, { kind: 'loading' }, { kind: 'loading' }, { kind: 'ready' }]
       await expect(sync.restartSteam(true, noWait)).resolves.toEqual({ kind: 'ready' })
       expect(bridge.calls).toEqual(['restart(true)'])
     })

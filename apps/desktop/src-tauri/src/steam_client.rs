@@ -26,7 +26,15 @@ const MAX_NAME: usize = 100;
 pub enum Status {
     Ready,
     Unavailable,
+    /// Devtools answer, but the client hasn't loaded the collections from cloud storage yet.
+    Loading,
     ApiChanged { missing: Vec<String> },
+}
+
+#[derive(Deserialize)]
+struct Check {
+    loading: bool,
+    missing: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, Debug)]
@@ -81,21 +89,37 @@ pub fn pick_target(targets: &[Target]) -> Option<&str> {
 
 // --- Scripts. Keep them small; they run inside the logged-in client. ---
 
+// Never read `collectionStore.userCollections`: it's a keep-alive MobX computed over a plain field
+// (no tracked dependencies), so one read before the collections have loaded caches the TypeError
+// until Steam restarts. `collectionsFromStorage` is a plain getter over that field.
 const CHECK_JS: &str = r#"(() => {
   const cs = globalThis.collectionStore, as = globalThis.appStore, missing = [];
   for (const m of ['SetAppsAsHidden', 'GetCollection', 'GetUserCollectionsByName', 'NewUnsavedCollection'])
     if (!cs || typeof cs[m] !== 'function') missing.push('collectionStore.' + m);
-  if (!cs || !Array.isArray(cs.userCollections)) missing.push('collectionStore.userCollections');
+  if (!cs || !('collectionsFromStorage' in cs)) missing.push('collectionStore.collectionsFromStorage');
   if (!as || typeof as.GetAppOverviewByAppID !== 'function') missing.push('appStore.GetAppOverviewByAppID');
-  if (!as || !Array.isArray(as.allApps)) missing.push('appStore.allApps');
-  return missing;
+  if (!as || !('allApps' in as)) missing.push('appStore.allApps');
+  if (missing.length > 0) return { loading: false, missing };
+  const stored = cs.collectionsFromStorage;
+  if (stored === undefined || stored === null) return { loading: true, missing };
+  if (typeof stored.values !== 'function') missing.push('collectionStore.collectionsFromStorage.values');
+  else if (!Array.isArray(as.allApps)) missing.push('appStore.allApps');
+  return { loading: false, missing };
 })()"#;
+
+/// The user's collections and Favorites, read from storage (see CHECK_JS for why not `userCollections`).
+const USER_COLLECTIONS_JS: &str = r#"const userCollections = () => {
+  const stored = collectionStore.collectionsFromStorage;
+  if (!stored) throw new Error('Steam is still loading your collections. Try again in a moment.');
+  return Array.from(stored.values()).filter((c) => c && (String(c.id).startsWith('uc-') || c.id === 'favorite'));
+};"#;
 
 /// Hidden set, collections and every listed app, plus overviews for `extra` IDs the library doesn't
 /// list (ended playtests). Numbers Steam leaves at 0 or unset come back as null.
 pub fn read_state_js(extra: &[u32]) -> String {
     format!(
         r#"(() => {{
+  {USER_COLLECTIONS_JS}
   const ids = (c) => (c && c.allApps ? c.allApps : []).map((a) => a.appid).filter(Number.isInteger);
   const num = (v) => {{ const n = Number(v); return Number.isFinite(n) && n > 0 ? Math.floor(n) : null; }};
   const app = (a, inLibrary) => ({{
@@ -110,7 +134,7 @@ pub fn read_state_js(extra: &[u32]) -> String {
   const unlisted = {extra}.filter((id) => !seen.has(id)).map((id) => appStore.GetAppOverviewByAppID(id)).filter(Boolean);
   return {{
     hidden: ids(collectionStore.GetCollection('hidden')),
-    collections: collectionStore.userCollections.map((c) => ({{
+    collections: userCollections().map((c) => ({{
       id: String(c.id), name: String(c.displayName), dynamic: !!c.bIsDynamic,
       editable: !!c.bAllowsDragAndDrop, appIds: ids(c),
     }})),
@@ -192,8 +216,9 @@ pub fn create_collection_js(name: &str) -> String {
 pub fn rename_collection_js(id: &str, name: &str) -> String {
     format!(
         r#"(async () => {{
+  {USER_COLLECTIONS_JS}
   const id = {id}, name = {name};
-  const c = collectionStore.userCollections.find((c) => c.id === id);
+  const c = userCollections().find((c) => c.id === id);
   if (!c) throw new Error('The collection no longer exists');
   if (c.bIsDynamic || !c.bAllowsDragAndDrop) throw new Error('Dynamic collections are left alone');
   c.AsEditableCollection().displayName = name;
@@ -209,8 +234,9 @@ pub fn rename_collection_js(id: &str, name: &str) -> String {
 pub fn delete_collection_js(id: &str) -> String {
     format!(
         r#"(async () => {{
+  {USER_COLLECTIONS_JS}
   const id = {id};
-  const c = collectionStore.userCollections.find((c) => c.id === id);
+  const c = userCollections().find((c) => c.id === id);
   if (!c) return true;
   if (c.bIsDynamic || !c.bAllowsDragAndDrop) throw new Error('Dynamic collections are left alone');
   await c.Delete();
@@ -329,9 +355,19 @@ pub async fn steam_client_status() -> Result<Status, String> {
     let Some(url) = target_url().await? else {
         return Ok(Status::Unavailable);
     };
-    let missing: Vec<String> = serde_json::from_value(evaluate_at(&url, CHECK_JS).await?)
+    let check: Check = serde_json::from_value(evaluate_at(&url, CHECK_JS).await?)
         .map_err(|_| "Unexpected answer from the Steam client.".to_string())?;
-    Ok(if missing.is_empty() { Status::Ready } else { Status::ApiChanged { missing } })
+    Ok(status_of(check))
+}
+
+fn status_of(Check { loading, missing }: Check) -> Status {
+    if !missing.is_empty() {
+        Status::ApiChanged { missing }
+    } else if loading {
+        Status::Loading
+    } else {
+        Status::Ready
+    }
 }
 
 #[tauri::command]
@@ -432,6 +468,37 @@ mod tests {
         for bad in ["", "uc-", "favorite", "hidden", "type-music", "uc-a\"b", "uc-a\\b", "uc-a b", "uc-ä", &format!("uc-{}", "x".repeat(61))] {
             assert!(validate_collection_id(bad).is_err(), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn never_reads_the_user_collections_computed() {
+        // One early read caches a TypeError in Steam until it restarts (see CHECK_JS).
+        let scripts = [
+            CHECK_JS.to_string(),
+            read_state_js(&[400]),
+            rename_collection_js("uc-abc", "x"),
+            delete_collection_js("uc-abc"),
+            add_to_collection_js("x", &[400]),
+            remove_from_collection_js("x", &[400]),
+            create_collection_js("x"),
+        ];
+        for js in &scripts {
+            assert!(!js.contains(".userCollections"), "{js}");
+        }
+        assert!(read_state_js(&[]).contains("collections: userCollections().map"));
+        assert!(rename_collection_js("uc-abc", "x").contains("userCollections().find"));
+    }
+
+    #[test]
+    fn reports_loading_until_the_collections_are_there() {
+        let check = |loading, missing: &[&str]| Check { loading, missing: missing.iter().map(|s| s.to_string()).collect() };
+        assert_eq!(status_of(check(true, &[])), Status::Loading);
+        assert_eq!(status_of(check(false, &[])), Status::Ready);
+        assert_eq!(
+            status_of(check(false, &["appStore.allApps"])),
+            Status::ApiChanged { missing: vec!["appStore.allApps".to_string()] }
+        );
+        assert_eq!(serde_json::to_value(Status::Loading).unwrap(), json!({ "kind": "loading" }));
     }
 
     #[test]

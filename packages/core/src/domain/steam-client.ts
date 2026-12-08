@@ -99,6 +99,8 @@ export type SteamClientStatus =
   | { readonly kind: 'ready' }
   /** Nothing listens on the devtools port: Steam is closed or not in debug mode. */
   | { readonly kind: 'unavailable' }
+  /** Connected, but the client hasn't loaded the library's collections yet (right after it starts). */
+  | { readonly kind: 'loading' }
   /** Connected, but a Steam update removed or renamed methods the bridge needs. */
   | { readonly kind: 'api-changed'; readonly missing: readonly string[] }
 
