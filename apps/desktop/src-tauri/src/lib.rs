@@ -35,6 +35,7 @@ pub fn run() {
             launch::open_in_steam,
             steam_client::steam_client_status,
             steam_client::steam_client_state,
+            steam_client::steam_client_app_logo,
             steam_client::steam_client_set_hidden,
             steam_client::steam_client_add_to_collection,
             steam_client::steam_client_remove_from_collection,

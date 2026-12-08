@@ -1,3 +1,4 @@
+import type { ClientAppLogo } from '../domain/logo.ts'
 import type { ClientApp, SteamClientCollection, SteamClientState, SteamClientStatus } from '../domain/steam-client.ts'
 import type { Clock, HttpClient, HttpResponse, KeyValueStorage, SteamClientBridge } from '../ports.ts'
 
@@ -82,6 +83,15 @@ export class FakeSteamClientBridge implements SteamClientBridge {
       collections: this.collections.map((c) => ({ ...c })),
       apps: [...this.apps, ...extra],
     })
+  }
+
+  /** Logos by app ID; an app without an entry has none. */
+  readonly logos = new Map<number, ClientAppLogo>()
+
+  appLogo(appId: number): Promise<ClientAppLogo | null> {
+    this.calls.push(`appLogo(${appId})`)
+    if (this.statusValue.kind !== 'ready') return Promise.reject(new Error('Steam is not running in debug mode.'))
+    return Promise.resolve(this.logos.get(appId) ?? null)
   }
 
   setHidden(appIds: readonly number[], hidden: boolean): Promise<void> {

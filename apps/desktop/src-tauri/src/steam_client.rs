@@ -72,6 +72,18 @@ pub struct ClientState {
     apps: Vec<ClientApp>,
 }
 
+/// A game's library logo as the client loads it with the game's details. Core checks the file name
+/// and builds the URL; null fields are unknown.
+#[derive(Serialize, Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct AppLogo {
+    file: String,
+    asset_time: Option<u64>,
+    pinned: Option<String>,
+    width_pct: Option<f64>,
+    height_pct: Option<f64>,
+}
+
 #[derive(Deserialize)]
 pub struct Target {
     title: String,
@@ -145,6 +157,32 @@ pub fn read_state_js(extra: &[u32]) -> String {
   }};
 }})()"#,
         extra = json!(extra)
+    )
+}
+
+/// The game's logo and placement. `RequestAppDetails` is what the client's game page uses: it
+/// loads the details once (also for games never opened there) and unsubscribes. A game whose
+/// details don't arrive in time throws, so that isn't stored as "no logo".
+pub fn app_logo_js(app_id: u32) -> String {
+    format!(
+        r#"(async () => {{
+  const id = {app_id};
+  const details = await Promise.race([
+    appDetailsStore.RequestAppDetails(id),
+    new Promise((_, reject) => setTimeout(() => reject(new Error('The game details did not load in time')), 8000)),
+  ]);
+  const a = details && details.libraryAssets;
+  if (!a || typeof a.strLogoImage !== 'string' || a.strLogoImage === '') return null;
+  const p = a.logoPosition || {{}}, o = appStore.GetAppOverviewByAppID(id);
+  const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  return {{
+    file: a.strLogoImage,
+    assetTime: (o && num(o.rt_store_asset_mtime)) || null,
+    pinned: typeof p.pinnedPosition === 'string' ? p.pinnedPosition : null,
+    widthPct: num(p.nWidthPct),
+    heightPct: num(p.nHeightPct),
+  }};
+}})()"#
     )
 }
 
@@ -383,6 +421,13 @@ pub async fn steam_client_state(extra_app_ids: Option<Vec<u32>>) -> Result<Clien
 }
 
 #[tauri::command]
+pub async fn steam_client_app_logo(app_id: u32) -> Result<Option<AppLogo>, String> {
+    validate_app_ids(&[app_id])?;
+    serde_json::from_value(evaluate(&app_logo_js(app_id)).await?)
+        .map_err(|_| "The Steam client sent the logo in an unexpected shape.".to_string())
+}
+
+#[tauri::command]
 pub async fn steam_client_set_hidden(app_ids: Vec<u32>, hidden: bool) -> Result<(), String> {
     validate_app_ids(&app_ids)?;
     evaluate(&set_hidden_js(&app_ids, hidden)).await.map(|_| ())
@@ -451,6 +496,13 @@ mod tests {
             set_hidden_js(&[1, 2], true),
             "(async () => { await collectionStore.SetAppsAsHidden([1,2], true); return true; })()"
         );
+    }
+
+    #[test]
+    fn embeds_the_app_id_as_a_number() {
+        let js = app_logo_js(230_410);
+        assert!(js.contains("const id = 230410;"));
+        assert!(js.contains("appDetailsStore.RequestAppDetails(id)"));
     }
 
     #[test]
@@ -569,6 +621,10 @@ mod tests {
                 state.apps.len()
             );
             assert!(state.collections.iter().any(|c| c.id == "favorite"));
+            // 230410 Warframe: has a hashed logo with a placement.
+            let logo = steam_client_app_logo(230_410).await.expect("logo");
+            println!("logo: {logo:?}");
+            assert!(logo.is_some_and(|l| l.file.ends_with(".png")));
         });
     }
 }

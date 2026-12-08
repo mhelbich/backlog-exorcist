@@ -1,6 +1,7 @@
 import { isSteamId64, type GameImageUrls, type OwnedGame, type SteamId64 } from '../domain/game.ts'
 import { isMark, type Mark, type MarkMap } from '../domain/mark.ts'
 import type { Achievement, AchievementRecord, AchievementRecords, AchievementSet } from '../domain/achievements.ts'
+import { reviveLogoRecord, type LogoRecord } from '../domain/logo.ts'
 import type { ClientApp, ClientSnapshot, SteamClientCollection } from '../domain/steam-client.ts'
 import type { StoreCategory, StoreDetails, StoreNames, StoreRecord, StoreRecords, StoreReview } from '../domain/store.ts'
 import type { KeyValueStorage } from '../ports.ts'
@@ -23,6 +24,8 @@ const KEYS = {
   storeNames: 'store.names.v1',
   /** Achievement totals and lists per app (ADR 0015), separate like the store data. */
   achievements: 'achievements.v1',
+  /** Library logos from the Steam client, per app, with their lookup time. */
+  logos: 'steam.logos.v1',
 } as const
 
 /** Serializes core state into a KeyValueStorage. Corrupt entries read as "absent" rather than crashing the app. */
@@ -213,6 +216,24 @@ export class LibraryRepository {
       }
     }
     await this.#storage.set(KEYS.achievements, JSON.stringify(out))
+  }
+
+  async getLogoRecords(): Promise<Map<number, LogoRecord>> {
+    const parsed = safeJson(await this.#storage.get(KEYS.logos))
+    const records = new Map<number, LogoRecord>()
+    if (!isRecord(parsed)) return records
+    for (const [key, raw] of Object.entries(parsed)) {
+      const appId = Number(key)
+      const record = reviveLogoRecord(raw)
+      if (isId(appId) && record !== null) records.set(appId, record)
+    }
+    return records
+  }
+
+  async saveLogoRecords(records: ReadonlyMap<number, LogoRecord>): Promise<void> {
+    const out: Record<number, unknown> = {}
+    for (const [appId, record] of records) out[appId] = { ...record, fetchedAt: record.fetchedAt.toISOString() }
+    await this.#storage.set(KEYS.logos, JSON.stringify(out))
   }
 
   async clear(): Promise<void> {

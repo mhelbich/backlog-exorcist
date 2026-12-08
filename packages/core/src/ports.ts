@@ -1,5 +1,6 @@
 import type { AchievementSchema, PlayerAchievementsAnswer, UserAchievements } from './domain/achievements.ts'
 import type { GameImageUrls, OwnedGame, SteamId64 } from './domain/game.ts'
+import type { ClientAppLogo } from './domain/logo.ts'
 import type { SteamClientState, SteamClientStatus } from './domain/steam-client.ts'
 import type { StoreCategory, StoreDetails } from './domain/store.ts'
 
@@ -65,6 +66,8 @@ export interface SteamClientBridge {
    * may not list (ended playtests); unknown IDs are skipped.
    */
   readState(extraAppIds?: readonly number[]): Promise<SteamClientState>
+  /** The game's library logo and its placement, loaded with its details; null when it has none. Read only. */
+  appLogo(appId: number): Promise<ClientAppLogo | null>
   setHidden(appIds: readonly number[], hidden: boolean): Promise<void>
   /** Adds apps to the static user collection with this name, creating it if there's none. */
   addToCollection(name: string, appIds: readonly number[]): Promise<void>

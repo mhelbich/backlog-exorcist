@@ -1,4 +1,4 @@
-import type { SteamClientBridge, SteamClientState, SteamClientStatus } from '@backlog-exorcist/core'
+import type { ClientAppLogo, SteamClientBridge, SteamClientState, SteamClientStatus } from '@backlog-exorcist/core'
 import { defaultInvoke, type Invoke } from './invoke.ts'
 
 /**
@@ -9,6 +9,7 @@ export function createTauriSteamClientBridge(invoke: Invoke = defaultInvoke): St
   return {
     status: () => invoke<SteamClientStatus>('steam_client_status'),
     readState: (extraAppIds = []) => invoke<SteamClientState>('steam_client_state', { extraAppIds: [...extraAppIds] }),
+    appLogo: (appId) => invoke<ClientAppLogo | null>('steam_client_app_logo', { appId }),
     setHidden: (appIds, hidden) =>
       invoke<null>('steam_client_set_hidden', { appIds: [...appIds], hidden }).then(() => undefined),
     addToCollection: (name, appIds) =>

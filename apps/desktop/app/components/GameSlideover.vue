@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { GameAchievements, LibraryEntry, Mark } from '@backlog-exorcist/core'
+import type { GameAchievements, GameLogo, LibraryEntry, LogoPin, Mark } from '@backlog-exorcist/core'
 import type { DropdownMenuItem } from '@nuxt/ui'
 import { kindLabels } from '~/lib/labels'
 import type { Row } from '~/lib/library-row'
@@ -28,7 +28,26 @@ const MARKS: { mark: Mark; label: string; icon: string; color: 'success' | 'erro
   { mark: 'junk', label: 'Junk', icon: 'i-lucide-ghost', color: 'error' },
 ]
 
-// Achievements load when the game opens; switching games while open loads the new one.
+// The library logo over the hero, placed like Steam places it. Stored ones show right away; a
+// missing one is looked up in the Steam client when it runs in debug mode, else the name shows.
+const logo = ref<GameLogo | null>(null)
+const logoShown = ref(false)
+async function loadLogo(appId: number) {
+  logo.value = null
+  logoShown.value = false
+  const found = await library.getLogo(appId)
+  if (props.entry?.game.appId === appId) logo.value = found
+}
+/** Box and image alignment per pin; literal classes, so Tailwind sees them. */
+const PINS: Record<LogoPin, string> = {
+  BottomLeft: 'bottom-0 left-0 object-left-bottom',
+  UpperLeft: 'top-0 left-0 object-left-top',
+  CenterCenter: 'top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 object-center',
+  UpperCenter: 'top-0 left-1/2 -translate-x-1/2 object-top',
+  BottomCenter: 'bottom-0 left-1/2 -translate-x-1/2 object-bottom',
+}
+
+// Achievements and the logo load when the game opens; switching games while open loads the new one.
 const achievements = ref<GameAchievements | null>(null)
 const achievementsError = ref<string | null>(null)
 watch(
@@ -37,6 +56,7 @@ watch(
     if (!isOpen || appId === undefined) return
     achievements.value = null
     achievementsError.value = null
+    void loadLogo(appId)
     try {
       const data = await library.getAchievements(appId)
       if (props.entry?.game.appId === appId) achievements.value = data
@@ -138,10 +158,30 @@ const hiddenState = computed(() => {
   <USlideover v-model:open="open" :title="entry?.game.name ?? 'Game'" :ui="{ content: 'max-w-2xl' }">
     <template #content>
       <div v-if="entry && row" class="flex h-full min-h-0 flex-col">
-        <!-- Hero: the game's library art with the name on it. -->
+        <!-- Hero: the game's library art with its logo, or the name when there's no logo. -->
         <div class="relative h-52 shrink-0 overflow-hidden bg-elevated">
           <img v-if="heroSrc" :src="heroSrc" alt="" class="size-full object-cover" @error="onHeroError">
-          <div class="absolute inset-0" :style="{ background: 'linear-gradient(to top, var(--ui-bg) 8%, color-mix(in oklab, var(--ui-bg) 55%, transparent) 50%, transparent)' }" />
+          <div
+            class="absolute inset-0"
+            :style="{
+              background: logoShown
+                ? 'linear-gradient(to top, var(--ui-bg), transparent 18%)'
+                : 'linear-gradient(to top, var(--ui-bg) 8%, color-mix(in oklab, var(--ui-bg) 55%, transparent) 50%, transparent)',
+            }"
+          />
+          <div v-if="logo" class="pointer-events-none absolute inset-x-[4%] inset-y-[7%]">
+            <img
+              v-show="logoShown"
+              :key="logo.url"
+              :src="logo.url"
+              alt=""
+              class="absolute object-contain"
+              :class="PINS[logo.position.pin]"
+              :style="{ width: `${logo.position.widthPct}%`, height: `${logo.position.heightPct}%` }"
+              @load="logoShown = true"
+              @error="logo = null"
+            >
+          </div>
           <UButton
             icon="i-lucide-x"
             color="neutral"
@@ -150,10 +190,14 @@ const hiddenState = computed(() => {
             aria-label="Close"
             @click="open = false"
           />
-          <div class="absolute inset-x-6 bottom-4 flex flex-col gap-1">
+          <div v-if="!logoShown" class="absolute inset-x-6 bottom-4 flex flex-col gap-1">
             <h2 class="text-2xl font-semibold text-highlighted text-balance">{{ entry.game.name }}</h2>
             <p v-if="subtitle" class="text-sm text-toned">{{ subtitle }}</p>
           </div>
+        </div>
+        <div v-if="logoShown" class="px-6 pb-2">
+          <h2 class="sr-only">{{ entry.game.name }}</h2>
+          <p v-if="subtitle" class="text-sm text-toned">{{ subtitle }}</p>
         </div>
 
         <!-- Your triage: marks, Steam changes (queued), open in Steam. -->

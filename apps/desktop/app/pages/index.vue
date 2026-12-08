@@ -16,7 +16,7 @@ const UIcon = resolveComponent('UIcon')
 const UTooltip = resolveComponent('UTooltip')
 const toast = useToast()
 
-const { view, steamId, loading, refreshing, readingSteam, error, load, refresh, readFromSteam, setMark } = useLibrary()
+const { view, steamId, loading, refreshing, readingSteam, error, load, refresh, sync, setMark } = useLibrary()
 onMounted(load)
 const { byApp, edits, queue } = usePendingChanges()
 const views = useLibraryViews()
@@ -129,11 +129,27 @@ async function openGame(row: Row) {
   }
 }
 
-async function loadFromSteam() {
-  if (await readFromSteam()) {
-    toast.add({ title: 'Read from Steam', description: 'Hidden status, collections and app types are up to date.', color: 'success' })
-  }
+/** Sync: the Web API always, the Steam client when it runs in debug mode; says what was skipped. */
+const SKIPPED: Partial<Record<string, string>> = {
+  unavailable: "Steam isn't running in debug mode, so hidden status and collections weren't read.",
+  loading: 'Steam is still loading your collections. Sync again in a moment to read them.',
+  'api-changed': "The Steam client changed in a way this app doesn't know, so it wasn't read.",
 }
+async function syncNow() {
+  const outcome = await sync()
+  if (outcome === null || (outcome.steam === 'ready' && !outcome.steamRead)) return
+  if (outcome.steamRead) {
+    toast.add({ title: 'Synced', description: 'Owned games, hidden status and collections are up to date.', color: 'success' })
+    return
+  }
+  toast.add({
+    title: 'Owned games synced',
+    description: SKIPPED[outcome.steam],
+    icon: 'i-lucide-info',
+    actions: [{ label: 'Steam page', color: 'neutral', variant: 'outline', onClick: () => void navigateTo('/steam') }],
+  })
+}
+const syncing = computed(() => refreshing.value || readingSteam.value)
 
 // ---- actions: marks and Steam edits (queued, applied on the Steam page) ----
 /** Collections games can be added to, as the queued collection edits will leave them. */
@@ -673,11 +689,8 @@ const columnItems = computed<DropdownMenuItem[]>(() =>
           </div>
         </template>
         <template #right>
-          <UTooltip text="Fetch owned games and playtime from the Steam Web API">
-            <UButton icon="i-lucide-refresh-cw" color="neutral" variant="ghost" :loading="refreshing" :disabled="!inDesktopApp" aria-label="Refresh" @click="refresh" />
-          </UTooltip>
-          <UTooltip text="Read hidden status, collections and app types from the Steam client (needs debug mode). Changes nothing.">
-            <UButton icon="i-lucide-folder-sync" color="neutral" variant="ghost" :loading="readingSteam" :disabled="!inDesktopApp" aria-label="Read from Steam" @click="loadFromSteam" />
+          <UTooltip text="Owned games and playtime from the Steam Web API, then hidden status and collections from the Steam client when it runs in debug mode. Changes nothing in Steam.">
+            <UButton icon="i-lucide-refresh-cw" color="neutral" variant="ghost" :loading="syncing" :disabled="!inDesktopApp || syncing" @click="syncNow">Sync</UButton>
           </UTooltip>
         </template>
       </UDashboardNavbar>

@@ -149,7 +149,7 @@ const games = (n: number) => `${n} game${n === 1 ? '' : 's'}`
 
         <p v-if="loading" class="text-sm text-muted">Loading…</p>
         <p v-else-if="!view?.steamReadAt" class="text-sm text-muted">
-          No collections yet: read from Steam in the library first (needs debug mode, see the Steam page).
+          No collections yet: Sync in the library while Steam runs in debug mode (see the Steam page).
         </p>
         <p v-else-if="rows.length === 0" class="text-sm text-muted">Steam has no collections of yours.</p>
 
