@@ -22,6 +22,7 @@ import {
   type AchievementSummary,
   type SchemaAchievement,
 } from '../domain/achievements.ts'
+import { junkScore, type JunkScore } from '../domain/junk.ts'
 import { logoDue, toGameLogo, type GameLogo, type LogoRecord } from '../domain/logo.ts'
 import { acquisitionOf, OWNERSHIP_BATCH, ownershipDue, type Acquisition, type OwnershipRecord } from '../domain/ownership.ts'
 import type { Mark } from '../domain/mark.ts'
@@ -79,6 +80,8 @@ export interface LibraryEntry {
   readonly acquisition: Acquisition | null
   /** No longer in the Steam store (unlisted page, or unknown to the store); false until store data was fetched. */
   readonly delisted: boolean
+  /** How likely it's junk (ADR 0018); null for marked games and apps that aren't triaged. */
+  readonly junk: JunkScore | null
 }
 
 export interface OwnershipSyncResult {
@@ -577,23 +580,50 @@ export function createLibraryService({ api, storage, clock = systemClock, bridge
       ])
       if (snapshot === null) return null
       const steam = steamInfoLookup(client, accountIdOf(snapshot.steamId))
+      const now = clock.now()
       const webApiIds = new Set(snapshot.games.map((g) => g.appId))
       const clientOnly = (client?.apps ?? []).filter((a) => isClientOnly(a, webApiIds)).map(clientGame)
       const entries = [...snapshot.games, ...clientOnly].map((game): LibraryEntry => {
         const info = steam(game.appId, !webApiIds.has(game.appId))
-        const store = storeInfo(storeRecords.get(game.appId), storeNames)
+        const record = storeRecords.get(game.appId)
+        const store = storeInfo(record, storeNames)
+        const mark = marks.get(game.appId) ?? null
+        const triage = info === null || (info.inLibrary && info.kind === 'game')
+        const achievements = summarizeAchievements(achievementRecords.get(game.appId), game, isMultiplayerGame(store))
+        // Family Sharing is known from the client read even before the flags are checked.
+        const acquisition = acquisitionOf(ownership.get(game.appId)) ?? (info?.sharedBy != null ? 'family' : null)
+        const delisted = isDelisted(record)
+        // Only for games still to decide: marked ones and tools, playtests and the like get none.
+        const junk =
+          triage && mark === null
+            ? junkScore(
+                {
+                  playtimeMinutes: game.playtimeMinutes,
+                  lastPlayedAt: game.lastPlayedAt,
+                  purchasedAt: info?.purchasedAt ?? null,
+                  acquisition,
+                  removedFromStore: record !== undefined && record.details === null,
+                  unlisted: record?.details?.unlisted === true,
+                  review: store?.review ?? null,
+                  metacritic: info?.metacriticScore ?? null,
+                  achievementsTotal: achievements?.total ?? null,
+                  achievementsUnlocked: achievements?.unlocked ?? null,
+                },
+                now,
+              )
+            : null
         return {
           game,
-          mark: marks.get(game.appId) ?? null,
+          mark,
           bucket: playtimeBucket(game),
           images: images.get(game.appId) ?? legacyImageUrls(game.appId),
           steam: info,
-          triage: info === null || (info.inLibrary && info.kind === 'game'),
+          triage,
           store,
-          achievements: summarizeAchievements(achievementRecords.get(game.appId), game, isMultiplayerGame(store)),
-          // Family Sharing is known from the client read even before the flags are checked.
-          acquisition: acquisitionOf(ownership.get(game.appId)) ?? (info?.sharedBy != null ? 'family' : null),
-          delisted: isDelisted(storeRecords.get(game.appId)),
+          achievements,
+          acquisition,
+          delisted,
+          junk,
         }
       })
       return {

@@ -29,6 +29,7 @@ If one part of a decision is built and another isn't, split it into two ADRs rat
 | [0015](0015-achievements-from-the-web-api.md) | Achievement progress comes from the Web API, fetched incrementally | Accepted, per-game calls superseded by 0016 |
 | [0016](0016-achievement-sets-from-the-player-service.md) | Achievements per game from the Player service, counted by achievable sets | Accepted |
 | [0017](0017-verdict-marks-and-a-status-group.md) | Marks are the verdict; play status is an opt-in group of Steam collections | Accepted |
+| [0018](0018-explainable-junk-score.md) | Junk likelihood is an explainable sum of weighted signals, a suggestion only | Accepted |
 
 ## Template
 

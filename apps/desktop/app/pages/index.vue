@@ -6,7 +6,7 @@ import { fillPercent, setSegments, type SetSegment } from '~/lib/achievement-set
 import { kindLabels } from '~/lib/labels'
 import { toRow, type Row } from '~/lib/library-row'
 import { errorMessage, inDesktopApp, openGameInSteam } from '~/lib/services'
-import { ACHIEVEMENT_ITEMS, ACQUISITION_HINTS, ACQUISITION_LABELS, BUCKET_ITEMS, MARK_ITEMS, OBTAINED_ITEMS, STORE_ITEMS } from '~/composables/useLibraryViews'
+import { ACHIEVEMENT_ITEMS, ACQUISITION_HINTS, ACQUISITION_LABELS, BUCKET_ITEMS, JUNK_ITEMS, MARK_ITEMS, OBTAINED_ITEMS, STORE_ITEMS } from '~/composables/useLibraryViews'
 import { dotClass } from '~/composables/useStatusGroup'
 
 const UButton = resolveComponent('UButton')
@@ -20,7 +20,7 @@ const { view, steamId, loading, refreshing, readingSteam, error, load, refresh, 
 onMounted(load)
 const { byApp, edits, queue } = usePendingChanges()
 const views = useLibraryViews()
-const { viewId, allViews, bucket, mark, collection, tags, achievements, obtained, store, chips, resetFilters } = views
+const { viewId, allViews, bucket, mark, collection, tags, achievements, obtained, store, junk, chips, resetFilters } = views
 const statusGroup = useStatusGroup()
 const { statuses, usable: usableStatuses } = statusGroup
 
@@ -683,8 +683,21 @@ const columns: TableColumn<Row>[] = [
       return h('span', { class: at === null ? 'text-muted' : 'tabular-nums' }, at === null ? 'never' : dateFormat.format(at))
     },
   },
+  // Never shown (there are columns enough): only for sorting by junk likelihood, from the toolbar.
+  {
+    id: 'junk',
+    accessorFn: (row) => row.junk?.score,
+    sortUndefined: 'last',
+    enableHiding: false,
+  },
 ]
-const sorting = ref([{ id: 'playtimeMinutes', desc: true }])
+const DEFAULT_SORTING = [{ id: 'playtimeMinutes', desc: true }]
+const sorting = ref(DEFAULT_SORTING)
+/** Most likely junk first; a click on a column header sorts by that column instead. */
+const sortedByJunk = computed(() => sorting.value[0]?.id === 'junk')
+function toggleJunkSort() {
+  sorting.value = sortedByJunk.value ? DEFAULT_SORTING : [{ id: 'junk', desc: true }]
+}
 
 /** Which optional columns are shown; kept in localStorage. */
 const COLUMN_LABELS: Record<string, string> = {
@@ -707,7 +720,7 @@ function storedColumns(): Record<string, boolean> {
     return {}
   }
 }
-const columnVisibility = ref<Record<string, boolean>>(storedColumns())
+const columnVisibility = ref<Record<string, boolean>>({ ...storedColumns(), junk: false })
 watch(columnVisibility, (value) => localStorage.setItem(COLUMNS_KEY, JSON.stringify(value)), { deep: true })
 const columnItems = computed<DropdownMenuItem[]>(() =>
   Object.entries(COLUMN_LABELS).map(([id, label]) => ({
@@ -757,6 +770,7 @@ const columnItems = computed<DropdownMenuItem[]>(() =>
               <div class="flex w-[34rem] flex-col gap-4 p-4">
                 <div class="grid grid-cols-2 gap-x-6 gap-y-4">
                   <div class="flex flex-col gap-4">
+                    <UCheckboxGroup v-model="junk" legend="Junk likelihood" :items="JUNK_ITEMS" />
                     <UCheckboxGroup v-model="bucket" legend="Playtime" :items="BUCKET_ITEMS" />
                     <UCheckboxGroup v-model="mark" legend="Mark" :items="MARK_ITEMS" />
                     <UCheckboxGroup v-model="store" legend="Steam store" :items="STORE_ITEMS" />
@@ -791,6 +805,19 @@ const columnItems = computed<DropdownMenuItem[]>(() =>
             :text="`What ${backlogValue.games.toLocaleString()} of these would cost in the Steam store today at regular prices. Giveaways, free games and Family Sharing don't count.`"
           >
             <span class="whitespace-nowrap text-sm tabular-nums text-muted">· {{ backlogValue.text }}</span>
+          </UTooltip>
+          <UTooltip :text="sortedByJunk ? 'Sorted by junk likelihood. Click to sort by playtime again.' : 'Most likely junk first'">
+            <UButton
+              icon="i-lucide-ghost"
+              color="neutral"
+              variant="ghost"
+              active-color="primary"
+              active-variant="soft"
+              :active="sortedByJunk"
+              :aria-pressed="sortedByJunk"
+              aria-label="Sort by junk likelihood"
+              @click="toggleJunkSort"
+            />
           </UTooltip>
           <UDropdownMenu :items="columnItems" :content="{ align: 'end' }">
             <UButton icon="i-lucide-columns-3" color="neutral" variant="ghost" aria-label="Columns" />

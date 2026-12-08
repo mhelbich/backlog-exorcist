@@ -54,13 +54,14 @@ Decided in [ADR 0012](adr/0012-steam-is-the-source-of-truth-for-organization.md)
 - [x] Filters pick several values: checkbox groups in the filter panel (one of the checked options within a group, all groups together), collections and tags as multi-select menus. Nested selects are gone: Reka's Select is modal and turned off pointer events on the panel while open.
 - Status, next: suggest Playing from recent playtime and Completed from 100% achievements (as automation conditions, reviewed before anything is queued)
 - Achievements, next: skip single achievements so a game counts as done, an automation condition on 100%
-- Junk scoring from the signals in [steam-integration.md](steam-integration.md#junk-signals), including purchases at the same second (bundles)
+- [x] Junk likelihood ([ADR 0018](adr/0018-explainable-junk-score.md)): a score from weighted signals with a reason each (how it was obtained, the store, reviews, achievement farms, playtime), tuned on the developer's library ([findings](steam-integration.md#junk-score-tuned-2026-12-08)). No column: a filter group, a toolbar button that sorts most likely junk first, and the reasons in the game details. A suggestion only; marked games have none.
+- Junk likelihood, next: check the bands against the first 30 to 50 marks
 - Card triage mode, keyboard-driven: left = junk, right = keep, number keys set the play status (ADR 0017). Same data as the table.
 
 ## Later
 
 - "What to play tonight" picker (HowLongToBeat length, tags close to the most-played games)
-- How each game was acquired (license page, needs a logged-in session) and bundle history (IsThereAnyDeal)
+- How each game was acquired, the rest: store, key or gift (only on the license page, which needs a logged-in store session; the license flags can't tell them apart) and bundle history (IsThereAnyDeal)
 - A permanent removal list with links to the support page, behind an opt-in in several steps ([ADR 0005](adr/0005-never-delete-from-account.md))
 - Windows and macOS installers from a GitHub Actions matrix; decide on code signing ([ADR 0010](adr/0010-release-builds.md))
 

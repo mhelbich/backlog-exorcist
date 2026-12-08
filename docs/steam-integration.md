@@ -101,17 +101,21 @@ Prices: GetItems answers with `best_purchase_option` even without `include_all_p
 
 GetItems marks a store page that is no longer sold with `unlisted: true` (success 1, no `best_purchase_option`): Spec Ops: The Line, Burnout Paradise, HITMAN (2016), Metro 2033, Total War: SHOGUN 2, but also Half-Life 2: Episode One and Lost Coast, which are only sold as part of a bundle now. Apps the store no longer knows at all come back with `success: 15` and `visible: false` (Red Orchestra: Ostfront 41-45, Blackscreen Simulator). Apps that are only blocked in the asked country look the same but carry `unvailable_for_country_restriction: true` (Steam's spelling): of 70 games unknown in DE, 25 were sold in the US store (Max Payne, Five Nights at Freddy's: Sister Location, HuniePop). The app asks the US store for those, keeps their tags and reviews without a price and marks them `regionBlocked`; they don't count as delisted. Companion apps (Modern Warfare 2 Multiplayer) and soundtracks have no price but aren't unlisted. On the developer's library, the rest are delisted: 45 unknown to the store everywhere and 29 unlisted. The app treats both as "no longer in the store" (`isDelisted`); the store gives no date.
 
-## Junk signals
+## Junk score (tuned 2026-12-08)
 
-For scoring in slice 2:
+The score and its weights are in [ADR 0018](adr/0018-explainable-junk-score.md) and `domain/junk.ts`. They were tuned on the developer's library (506 games, no marks yet) by running each signal alone and looking at outliers:
 
-- How the game was acquired: giveaway, bundle, free license (license flags: claimed free, see above)
-- No longer in the store: delisted games were often grabbed because they were about to go (see "Delisted games")
-- Bundle history: number of bundles from the IsThereAnyDeal API
-- Steam review percentage, weighted by review count (stored per app since the enrichment, `store.details.v1`)
-- The user's own pattern: played briefly long ago, then dropped
-- Overlap between the game's tags and the tags of the most-played games
-- HowLongToBeat length (also for the "what to play tonight" picker)
+- How often signals fire: 262 games never played, 95 played under an hour (76 of them last played 2+ years ago), 19 claimed free, 35 free to play, 45 removed from the store, 29 unlisted, 49 with reviews under 70%, 39 with fewer than 100 reviews, 4 with Metacritic under 60.
+- Bundles (3+ games bought in the same second): 49 games in 14 purchases. Dropped: keys activated one by one don't show, and it didn't separate junk.
+- Region-blocked games (see "Delisted games") first looked removed and had no reviews; 25 games, fixed before the score.
+- "300+ achievements" as a farm signal hit Dead by Daylight, Company of Heroes 2, PAYDAY 2 and Geometry Dash. The rule that only finds farms: 50+ unlocked in under an hour (Hentai Girl, 3000 in 10 minutes), or 500+ achievements with fewer reviews than achievements (HardBall, Ninja Way, Tower climber).
+- Review percentages with very few reviews are noise (ROAD HOMEWARD 4: 0% of 1); they count from 10 reviews.
+- Unlisted often means replaced by a new edition (GTA III, Shogun 2, Skyrim, Metro 2033), so it only counts with weak or no reviews.
+- A free license on an app the store no longer knows is ambiguous: Fractured Space has the same flags as Warframe (2051) but no free-to-play marker, which went with the store entry. It doesn't count as claimed free.
+- Heavy play outweighs bad reviews: Monster Hunter Wilds (53%, 222 hours) and Heroes VI (47%, 20 hours) score 0.
+- Result with the real code after a store refetch: 37 likely junk (45+), 94 maybe (30 to 44), 372 unlikely. The top: Scavengers, HardBall, Virus Z, The Castle Disaster, Ninja Way.
+
+Not used: genres, tags and content (ADR 0018). Left for later: bundle history from IsThereAnyDeal, HowLongToBeat length and tag overlap with the most-played games, which fit the "what to play tonight" picker better.
 
 ## Images
 

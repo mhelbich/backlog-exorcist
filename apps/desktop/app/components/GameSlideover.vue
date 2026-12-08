@@ -5,7 +5,7 @@ import { kindLabels } from '~/lib/labels'
 import type { Row } from '~/lib/library-row'
 import { errorMessage, library } from '~/lib/services'
 import { dotClass } from '~/composables/useStatusGroup'
-import { ACQUISITION_LABELS } from '~/composables/useLibraryViews'
+import { ACQUISITION_LABELS, JUNK_COLORS, JUNK_LABELS } from '~/composables/useLibraryViews'
 
 /**
  * Everything about one game: hero art, facts and scores, your triage (mark, collections, hidden),
@@ -285,6 +285,21 @@ const hiddenState = computed(() => {
                 </div>
               </div>
             </dl>
+
+            <!-- Junk likelihood (ADR 0018): a suggestion with its reasons; marked games have none. -->
+            <section v-if="entry.junk" class="flex flex-col gap-2">
+              <h3 class="flex items-center gap-2 text-xs font-medium text-muted">
+                Junk likelihood
+                <UBadge :color="JUNK_COLORS[entry.junk.band]" variant="subtle" size="sm">{{ JUNK_LABELS[entry.junk.band] }} · {{ entry.junk.score }}</UBadge>
+              </h3>
+              <ul v-if="entry.junk.reasons.length > 0" class="flex flex-col gap-1 text-sm">
+                <li v-for="r in entry.junk.reasons" :key="r.text" class="flex items-baseline gap-2">
+                  <span class="w-8 shrink-0 text-right tabular-nums" :class="r.points > 0 ? 'text-error' : 'text-success'">{{ r.points > 0 ? `+${r.points}` : `−${-r.points}` }}</span>
+                  <span class="text-toned">{{ r.text }}</span>
+                </li>
+              </ul>
+              <p v-else class="text-sm text-muted">Nothing points either way.</p>
+            </section>
 
             <p v-if="entry.store?.description" class="text-sm leading-relaxed text-toned">{{ entry.store.description }}</p>
 

@@ -1,4 +1,4 @@
-import { ACQUISITIONS, type Acquisition, type Mark, type PlaytimeBucket } from '@backlog-exorcist/core'
+import { ACQUISITIONS, JUNK_BANDS, type Acquisition, type JunkBand, type Mark, type PlaytimeBucket } from '@backlog-exorcist/core'
 import { hasPendingChanges, isAlmostPerfect, type Row } from '~/lib/library-row'
 
 /**
@@ -99,6 +99,11 @@ export const ACHIEVEMENT_ITEMS: FilterItem<AchievementFilter>[] = [
   { label: 'No achievements', value: 'none' },
 ]
 
+/** Junk likelihood (ADR 0018), as the filter and the details name it. */
+export const JUNK_LABELS: Record<JunkBand, string> = { likely: 'Likely junk', maybe: 'Maybe junk', unlikely: 'Unlikely junk' }
+export const JUNK_COLORS: Record<JunkBand, 'error' | 'warning' | 'neutral'> = { likely: 'error', maybe: 'warning', unlikely: 'neutral' }
+export const JUNK_ITEMS: FilterItem<JunkBand>[] = JUNK_BANDS.map((b) => ({ label: { likely: 'Likely', maybe: 'Maybe', unlikely: 'Unlikely' }[b], value: b }))
+
 export const STORE_ITEMS: FilterItem<StoreFilter>[] = [
   { label: 'In the store', value: 'listed' },
   { label: 'No longer in the store', value: 'delisted' },
@@ -114,6 +119,8 @@ const tags = ref<string[]>([])
 const achievements = ref<AchievementFilter[]>([])
 const obtained = ref<ObtainedFilter[]>([])
 const store = ref<StoreFilter[]>([])
+/** Marked games and apps outside triage have no junk score, so they match no band. */
+const junk = ref<JunkBand[]>([])
 
 function achievementsMatch({ achievements: a }: Row, filter: AchievementFilter): boolean {
   const started = a !== null && !a.perfect && !a.private && (a.unlocked ?? 0) > 0
@@ -145,6 +152,7 @@ function filtersMatch(row: Row): boolean {
     tags.value.every((t) => row.tags.includes(t)) &&
     anyOf(obtained.value, (o) => (row.acquisition ?? 'unknown') === o) &&
     anyOf(store.value, (s) => row.delisted === (s === 'delisted')) &&
+    anyOf(junk.value, (b) => row.junk?.band === b) &&
     anyOf(achievements.value, (f) => achievementsMatch(row, f))
   )
 }
@@ -173,6 +181,7 @@ export function useLibraryViews() {
     ...group('achievements', 'Achievements', achievements.value, (v) => labelOf(ACHIEVEMENT_ITEMS, v), () => (achievements.value = [])),
     ...group('obtained', 'Obtained', obtained.value, (v) => labelOf(OBTAINED_ITEMS, v), () => (obtained.value = [])),
     ...group('store', 'Store', store.value, (v) => labelOf(STORE_ITEMS, v), () => (store.value = [])),
+    ...group('junk', 'Junk likelihood', junk.value, (v) => labelOf(JUNK_ITEMS, v), () => (junk.value = [])),
   ])
 
   function resetFilters() {
@@ -183,6 +192,7 @@ export function useLibraryViews() {
     achievements.value = []
     obtained.value = []
     store.value = []
+    junk.value = []
   }
 
   return {
@@ -196,6 +206,7 @@ export function useLibraryViews() {
     achievements,
     obtained,
     store,
+    junk,
     chips,
     resetFilters,
     /** Rows of the active view that pass the filters. */
