@@ -70,12 +70,19 @@ export interface StoreDetails {
    * data fetched before it was read.
    */
   readonly unlisted?: boolean
+  /** Not sold in the store country: the details come from the US store, and there's no price. */
+  readonly regionBlocked?: boolean
 }
 
 /** What the store said about an app and when. `details` is null when the store doesn't know the app (delisted, test builds). */
 export interface StoreRecord {
   readonly fetchedAt: Date
   readonly details: StoreDetails | null
+  /**
+   * The lookup also asked the US store for apps blocked in the store country, so null details mean
+   * the store doesn't know the app anywhere. Absent in records from before that check.
+   */
+  readonly regionChecked?: boolean
 }
 
 export type StoreRecords = ReadonlyMap<number, StoreRecord>
@@ -114,6 +121,8 @@ const DAY_MS = 24 * 60 * 60 * 1000
  */
 export function isStale(record: StoreRecord | undefined, now: Date, maxAgeDays: number = STORE_DETAILS_MAX_AGE_DAYS, country?: string): boolean {
   if (record === undefined || now.getTime() - record.fetchedAt.getTime() >= maxAgeDays * DAY_MS) return true
+  // Unknown before the region check: maybe only blocked in the store country.
+  if (record.details === null && record.regionChecked !== true) return true
   const price = record.details?.price
   if (record.details !== null && (price === undefined || record.details.unlisted === undefined)) return true
   return country !== undefined && price != null && price.country !== country

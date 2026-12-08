@@ -544,8 +544,11 @@ function sortButton(column: SortableColumn, label: string) {
 }
 
 /** Today's price; a running discount shows as a percentage with the regular price in the tooltip. */
-function priceCell({ price, delisted }: Row): VNode {
-  if (price === null) return h('span', { class: 'text-muted' }, delisted ? 'Delisted' : '—')
+function priceCell({ price, delisted, regionBlocked }: Row): VNode {
+  if (price === null) {
+    if (regionBlocked) return tip('Steam doesn’t sell it in your country, but it does elsewhere', h('span', { class: 'text-muted' }, 'Not sold here'))
+    return h('span', { class: 'text-muted' }, delisted ? 'Delisted' : '—')
+  }
   const amount = h('span', { class: 'tabular-nums' }, price.formatted)
   if (price.discountPct === 0) return amount
   return h(UTooltip, { text: `Regular price ${price.formattedOriginal ?? ''}, ${price.discountPct}% off right now` }, () =>

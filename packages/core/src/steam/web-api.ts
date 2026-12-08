@@ -120,6 +120,20 @@ export function createSteamWebApi({ http, apiKey, baseUrl = BASE }: SteamWebApiO
           }),
         })
         for (const [appId, value] of parseStoreDetails(body, country)) details.set(appId, value)
+        // Blocked in this country but sold elsewhere: tags and reviews from the US store, no price.
+        const blocked = country === DEFAULT_STORE_COUNTRY ? [] : parseRegionBlocked(body)
+        if (blocked.length > 0) {
+          const elsewhere = await call('/IStoreBrowseService/GetItems/v1/', {
+            input_json: JSON.stringify({
+              ids: blocked.map((appid) => ({ appid })),
+              context: { language: 'english', country_code: DEFAULT_STORE_COUNTRY },
+              data_request: { include_tag_count: STORE_TAG_COUNT, include_basic_info: true, include_reviews: true, include_release: true },
+            }),
+          })
+          for (const [appId, value] of parseStoreDetails(elsewhere, DEFAULT_STORE_COUNTRY)) {
+            if (value !== null) details.set(appId, { ...value, price: null, regionBlocked: true })
+          }
+        }
       }
       return details
     },
@@ -367,6 +381,18 @@ export function parseStoreImages(body: unknown): Map<number, GameImageUrls> {
  * doesn't know (delisted, test builds) come with `success` other than 1 and `appid: 0`, so items are
  * keyed by `id`, and they map to null.
  */
+/**
+ * Exported for tests. Apps the store doesn't sell in the asked country: they come back like
+ * unknown apps (`success` 15, `appid` 0) but with `unvailable_for_country_restriction` (Steam's spelling).
+ */
+export function parseRegionBlocked(body: unknown): number[] {
+  const items = field(field(body, 'response'), 'store_items')
+  return arrayOf(items)
+    .filter((item) => field(item, 'success') !== 1 && field(item, 'unvailable_for_country_restriction') === true)
+    .map((item) => field(item, 'id'))
+    .filter(isId)
+}
+
 export function parseStoreDetails(body: unknown, country: string): Map<number, StoreDetails | null> {
   const items = field(field(body, 'response'), 'store_items')
   if (!Array.isArray(items)) throw invalid('GetItems', 'store_items is not an array')

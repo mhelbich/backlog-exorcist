@@ -123,6 +123,8 @@ const facts = computed(() => {
   if (price) {
     const value = price.discountPct > 0 ? `${price.formatted} (−${price.discountPct}%, usually ${price.formattedOriginal ?? '?'})` : price.formatted
     out.push({ label: 'Price today', value, icon: 'i-lucide-tag' })
+  } else if (e.store?.regionBlocked) {
+    out.push({ label: 'Steam store', value: 'Not sold in your country', icon: 'i-lucide-store' })
   } else if (e.delisted) {
     out.push({ label: 'Steam store', value: 'No longer sold on its own', icon: 'i-lucide-store' })
   }

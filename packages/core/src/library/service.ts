@@ -153,6 +153,8 @@ export interface StoreInfo {
   readonly description: string | null
   /** Today's price in the store country of the last Steam read; null when not for sale on its own or not fetched yet. */
   readonly price: StorePrice | null
+  /** Not sold in the store country (tags and reviews come from the US store). */
+  readonly regionBlocked: boolean
 }
 
 export interface SteamInfo {
@@ -360,7 +362,7 @@ export function createLibraryService({ api, storage, clock = systemClock, bridge
           // Apps missing from the answer are asked about again next time.
           if (!answer.has(id)) continue
           const details = answer.get(id) ?? null
-          records.set(id, { fetchedAt, details })
+          records.set(id, { fetchedAt, details, regionChecked: true })
           fetched += 1
           if (details === null) unknown += 1
         }
@@ -674,6 +676,7 @@ function storeInfo(record: StoreRecord | undefined, names: StoreNames | null): S
     free: d.free,
     description: d.description,
     price: d.price ?? null,
+    regionBlocked: d.regionBlocked === true,
   }
 }
 
