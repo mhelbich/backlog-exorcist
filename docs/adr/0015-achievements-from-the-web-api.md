@@ -1,6 +1,6 @@
 # 0015. Achievement progress comes from the Web API, fetched incrementally
 
-- Status: Accepted
+- Status: Accepted; the per-game calls are superseded by [ADR 0016](0016-achievement-sets-from-the-player-service.md)
 - Date: 2026-12-08
 - Deciders: Matthias
 

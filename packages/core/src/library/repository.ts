@@ -1,6 +1,6 @@
 import { isSteamId64, type GameImageUrls, type OwnedGame, type SteamId64 } from '../domain/game.ts'
 import { isMark, type Mark, type MarkMap } from '../domain/mark.ts'
-import type { Achievement, AchievementRecord, AchievementRecords } from '../domain/achievements.ts'
+import type { Achievement, AchievementRecord, AchievementRecords, AchievementSet } from '../domain/achievements.ts'
 import type { ClientApp, ClientSnapshot, SteamClientCollection } from '../domain/steam-client.ts'
 import type { StoreCategory, StoreDetails, StoreNames, StoreRecord, StoreRecords, StoreReview } from '../domain/store.ts'
 import type { KeyValueStorage } from '../ports.ts'
@@ -183,20 +183,30 @@ export class LibraryRepository {
       if (total === null || checkedAt === null) continue
       const list = value['achievements']
       const achievements = Array.isArray(list) ? list.filter(isRecord).map(reviveAchievement).filter((a) => a !== null) : null
-      records.set(id, { total, checkedAt, fetchedAt: dateOrNull(value['fetchedAt']), achievements, private: value['private'] === true })
+      const sets = Array.isArray(value['sets']) ? value['sets'].filter(isRecord).map(reviveAchievementSet).filter((s) => s !== null) : []
+      records.set(id, {
+        total,
+        checkedAt,
+        fetchedAt: dateOrNull(value['fetchedAt']),
+        // Records from before sets (ADR 0015) have neither; they are fetched again.
+        fetchedTotal: numberOrNull(value['fetchedTotal']),
+        schemaHash: numberOrNull(value['schemaHash']),
+        achievements,
+        sets,
+        private: value['private'] === true,
+      })
     }
     return records
   }
 
   async saveAchievementRecords(records: AchievementRecords): Promise<void> {
     const out: Record<number, unknown> = {}
-    for (const [appId, { total, checkedAt, fetchedAt, achievements, private: isPrivate }] of records) {
+    for (const [appId, record] of records) {
       out[appId] = {
-        total,
-        private: isPrivate,
-        checkedAt: checkedAt.toISOString(),
-        fetchedAt: fetchedAt?.toISOString() ?? null,
-        achievements: achievements?.map((a) => ({ ...a, unlockedAt: a.unlockedAt?.toISOString() ?? null })) ?? null,
+        ...record,
+        checkedAt: record.checkedAt.toISOString(),
+        fetchedAt: record.fetchedAt?.toISOString() ?? null,
+        achievements: record.achievements?.map((a) => ({ ...a, unlockedAt: a.unlockedAt?.toISOString() ?? null })) ?? null,
       }
     }
     await this.#storage.set(KEYS.achievements, JSON.stringify(out))
@@ -234,14 +244,34 @@ function dateOrNull(value: unknown): Date | null {
 }
 
 function reviveAchievement(raw: Record<string, unknown>): Achievement | null {
-  const { id, name, description } = raw
+  const { id, name, description, progress } = raw
   if (typeof id !== 'string' || id === '') return null
+  const current = isRecord(progress) ? numberOrNull(progress['current']) : null
+  const max = isRecord(progress) ? numberOrNull(progress['max']) : null
   return {
     id,
+    key: numberOrNull(raw['key']),
     name: typeof name === 'string' ? name : id,
     description: typeof description === 'string' ? description : '',
+    hidden: raw['hidden'] === true,
+    setId: numberOrNull(raw['setId']) ?? 0,
+    archived: raw['archived'] === true,
     unlockedAt: dateOrNull(raw['unlockedAt']),
     globalPercent: numberOrNull(raw['globalPercent']),
+    progress: current !== null && max !== null ? { current, max } : null,
+  }
+}
+
+function reviveAchievementSet(raw: Record<string, unknown>): AchievementSet | null {
+  const id = numberOrNull(raw['id'])
+  if (id === null) return null
+  return {
+    id,
+    name: typeof raw['name'] === 'string' ? raw['name'] : '',
+    dlcAppId: isId(raw['dlcAppId']) ? raw['dlcAppId'] : null,
+    archived: raw['archived'] === true,
+    achievable: raw['achievable'] !== false,
+    completed: raw['completed'] === true,
   }
 }
 

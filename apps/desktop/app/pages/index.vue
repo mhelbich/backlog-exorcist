@@ -12,6 +12,7 @@ import {
 import type { DropdownMenuItem, TableColumn } from '@nuxt/ui'
 import { errorMessage, inDesktopApp, library, openGameInSteam } from '~/lib/services'
 import { kindLabels } from '~/lib/labels'
+import type { VNode } from 'vue'
 
 interface Row {
   appId: number
@@ -45,6 +46,7 @@ const UButton = resolveComponent('UButton')
 const UCheckbox = resolveComponent('UCheckbox')
 const UBadge = resolveComponent('UBadge')
 const UIcon = resolveComponent('UIcon')
+const UTooltip = resolveComponent('UTooltip')
 const toast = useToast()
 
 const {
@@ -426,10 +428,10 @@ async function openAchievements(row: Row) {
     achievementDetail.error = errorMessage(e)
   }
 }
-const achievementGroups = computed(() => {
-  const list = achievementDetail.data?.achievements ?? []
-  return { locked: list.filter((a) => a.unlockedAt === null), unlocked: list.filter((a) => a.unlockedAt !== null) }
-})
+const detailSummary = computed(() => achievementDetail.data?.summary ?? null)
+const detailSegments = computed(() => (detailSummary.value ? setSegments(detailSummary.value) : []))
+/** The set's color in the bar; null for sets that aren't counted. A game without sets has one segment. */
+const setColor = (id: number) => detailSegments.value.find((s) => s.id === id || s.id === -1)?.color ?? null
 const sharePercent = (p: number | null) => (p === null ? '' : `${p < 10 ? p.toFixed(1) : Math.round(p)}%`)
 
 const newCollection = reactive({ open: false, name: '', target: { rows: [], fromSelection: false } as Target })
@@ -497,41 +499,81 @@ function reviewCell(review: StoreReview | null) {
   const color =
     review.score === 0 ? 'text-muted' : review.score >= 6 ? 'text-success' : review.score === 5 ? 'text-warning' : 'text-error'
   const count = compactNumber.format(review.count)
-  return h('span', { class: 'tabular-nums', title: `${review.label || 'Too few reviews to score'}: ${review.count.toLocaleString()} reviews` }, [
-    h('span', { class: `font-medium ${color}` }, `${review.percent}%`),
-    h('span', { class: 'ms-1.5 text-xs text-muted' }, count),
-  ])
+  return h(UTooltip, { text: `${review.label || 'Too few reviews to score'}: ${review.count.toLocaleString()} reviews` }, () =>
+    h('span', { class: 'tabular-nums' }, [
+      h('span', { class: `font-medium ${color}` }, `${review.percent}%`),
+      h('span', { class: 'ms-1.5 text-xs text-muted' }, count),
+    ]),
+  )
 }
 const compactNumber = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 })
 
+/** One color per counted set, in the schema's order (base game first); literal class names for Tailwind. */
+const SET_COLORS = ['bg-primary', 'bg-info', 'bg-warning', 'bg-secondary', 'bg-error'] as const
+
+interface SetSegment {
+  id: number
+  total: number
+  unlocked: number
+  color: string
+}
+
+/** The counted sets as bar segments; a game without sets is one segment. All green at 100%. */
+function setSegments(a: AchievementSummary): SetSegment[] {
+  const counted = a.sets.filter((s) => s.achievable && !s.archived)
+  const parts = counted.length > 0 ? counted : [{ id: -1, total: a.total, unlocked: a.unlocked ?? 0 }]
+  return parts.map((s, i) => ({
+    id: s.id,
+    total: s.total,
+    unlocked: s.unlocked,
+    color: a.perfect ? 'bg-success' : (SET_COLORS[i % SET_COLORS.length] ?? 'bg-primary'),
+  }))
+}
+
+/** A bar split into one segment per counted set, each as wide as its share of the achievements. */
+function segmentedBar(segments: readonly SetSegment[], size: string) {
+  return h(
+    'span',
+    { class: `flex shrink-0 gap-px ${size}` },
+    segments.map((s) =>
+      h('span', { class: 'h-full overflow-hidden rounded-full bg-elevated', style: { flex: `${Math.max(s.total, 1)} 1 0` } }, [
+        h('span', { class: `block h-full ${s.color}`, style: { width: `${s.total === 0 ? 0 : Math.floor((s.unlocked / s.total) * 100)}%` } }),
+      ]),
+    ),
+  )
+}
+
 /**
- * Unlocked of total; a medal at 100%. The tooltip says what's left: how many, how rare the rarest
- * one is, and how many look like they need other players.
+ * Unlocked of total in fixed slots, so the slashes line up from row to row, then the bar (one
+ * segment per counted set) and one icon slot: a medal at 100%, people when some of what's left may
+ * need other players. The whole cell is a button that opens the details.
  */
-function achievementCell(a: AchievementSummary | null) {
+function achievementCell(row: Row) {
+  const a = row.achievements
   if (a === null) return h('span', { class: 'text-muted' }, '—')
-  if (a.private) {
-    return h('span', { class: 'flex items-center gap-1.5 text-muted', title: `Marked as private in Steam, so its progress can't be read (${a.total} achievements)` }, [
-      h(UIcon, { name: 'i-lucide-eye-off', class: 'size-3.5' }),
-      'private',
-    ])
+  const open = (e: MouseEvent) => {
+    // Don't also select the row.
+    e.stopPropagation()
+    void openAchievements(row)
   }
-  if (a.unlocked === null) return h('span', { class: 'text-muted tabular-nums', title: 'Played; progress not fetched yet' }, `? / ${a.total}`)
-  const left = a.total - a.unlocked
-  const title = a.perfect
-    ? `All ${a.total} unlocked`
-    : [
-        `${left} left`,
-        a.rarestLeftPercent === null ? null : `rarest has ${sharePercent(a.rarestLeftPercent)} of players`,
-        a.multiplayerLeft > 0 ? `${a.multiplayerLeft} may need other players` : null,
-      ]
-        .filter(Boolean)
-        .join(' · ')
-  return h('span', { class: 'flex items-center gap-1.5 tabular-nums', title }, [
-    a.perfect ? h(UIcon, { name: 'i-lucide-medal', class: 'size-4 text-success' }) : null,
-    h('span', { class: a.perfect ? 'font-medium text-success' : a.unlocked === 0 ? 'text-muted' : '' }, `${a.unlocked}/${a.total}`),
-    a.perfect || a.unlocked === 0 ? null : h('span', { class: 'text-xs text-muted' }, `${a.percent}%`),
-    a.multiplayerLeft > 0 ? h(UIcon, { name: 'i-lucide-users', class: 'size-3.5 text-warning' }) : null,
+  const button = (children: VNode[]) =>
+    h(UButton, { color: 'neutral', variant: 'ghost', size: 'sm', class: '-mx-2.5 gap-2 tabular-nums', 'aria-label': `Achievements of ${row.name}`, onClick: open }, () => children)
+  if (a.private) return button([h(UIcon, { name: 'i-lucide-eye-off', class: 'size-4 text-muted' }), h('span', { class: 'text-muted' }, 'private')])
+  const unknown = a.unlocked === null
+  const tone = a.perfect ? 'font-medium text-success' : unknown || a.unlocked === 0 ? 'text-muted' : ''
+  const icon = a.perfect
+    ? h(UIcon, { name: 'i-lucide-medal', class: 'size-4 text-success' })
+    : a.multiplayerLeft > 0
+      ? h(UIcon, { name: 'i-lucide-users', class: 'size-4 text-warning' })
+      : null
+  return button([
+    h('span', { class: `flex ${tone}` }, [
+      h('span', { class: 'w-8 text-right' }, unknown ? '?' : String(a.unlocked)),
+      h('span', { class: 'px-0.5 text-muted' }, '/'),
+      h('span', { class: 'w-8 text-left' }, String(a.total)),
+    ]),
+    segmentedBar(setSegments(a), 'h-1.5 w-10'),
+    h('span', { class: 'flex w-4 shrink-0 justify-center' }, icon ? [icon] : []),
   ])
 }
 
@@ -539,7 +581,7 @@ function achievementCell(a: AchievementSummary | null) {
 function metacriticCell(score: number | null) {
   if (score === null) return h('span', { class: 'text-muted' }, '—')
   const color = score >= 75 ? 'text-success' : score >= 50 ? 'text-warning' : 'text-error'
-  return h('span', { class: `tabular-nums font-medium ${color}`, title: `Metacritic critic score: ${score} of 100` }, String(score))
+  return h(UTooltip, { text: `Metacritic critic score: ${score} of 100` }, () => h('span', { class: `tabular-nums font-medium ${color}` }, String(score)))
 }
 
 interface SortableColumn {
@@ -597,13 +639,18 @@ const columns: TableColumn<Row>[] = [
   {
     accessorKey: 'name',
     header: ({ column }) => sortButton(column, 'Name'),
-    // Name, and the top store tags below it.
+    // Name, and the top store tags below it; the tooltip has the full name and every tag.
     cell: ({ row }) => {
       const { name, tags } = row.original
-      return h('div', { class: 'min-w-0' }, [
-        h('div', { class: 'truncate font-medium', title: name }, name),
-        tags.length > 0 ? h('div', { class: 'truncate text-xs text-muted', title: tags.join(', ') }, tags.slice(0, 4).join(' · ')) : null,
-      ])
+      return h(
+        UTooltip,
+        { text: tags.length > 0 ? `${name} · ${tags.join(', ')}` : name, delayDuration: 600, content: { align: 'start' } },
+        () =>
+          h('div', { class: 'min-w-0' }, [
+            h('div', { class: 'truncate font-medium' }, name),
+            tags.length > 0 ? h('div', { class: 'truncate text-xs text-muted' }, tags.slice(0, 4).join(' · ')) : null,
+          ]),
+      )
     },
   },
   {
@@ -636,12 +683,12 @@ const columns: TableColumn<Row>[] = [
   },
   {
     id: 'achievements',
-    meta: width('w-36'),
+    meta: width('w-44'),
     // 100% sorts above 99%, unknown progress and games without achievements last.
     accessorFn: (row) => row.achievements?.percent ?? undefined,
     sortUndefined: 'last',
     header: ({ column }) => sortButton(column, 'Achievements'),
-    cell: ({ row }) => achievementCell(row.original.achievements),
+    cell: ({ row }) => achievementCell(row.original),
   },
   {
     accessorKey: 'playtimeMinutes',
@@ -822,15 +869,12 @@ const steamReadAgo = computed(() => ago(view.value?.steamReadAt))
       </template>
     </UModal>
 
-    <UModal
+    <!-- Details of one game's achievements, from the Achievements cell or the row menu. -->
+    <USlideover
       v-model:open="achievementDetail.open"
-      :title="`Achievements: ${achievementDetail.name}`"
-      :description="
-        achievementDetail.data?.summary
-          ? `${achievementDetail.data.summary.unlocked ?? '?'} of ${achievementDetail.data.summary.total} unlocked. Shares are of all players on Steam.`
-          : 'Achievement progress'
-      "
-      :ui="{ content: 'max-w-2xl' }"
+      :title="achievementDetail.name"
+      description="What's left first, most common first. Shares are of all players on Steam."
+      :ui="{ content: 'max-w-xl' }"
     >
       <template #body>
         <UAlert v-if="achievementDetail.error" color="error" variant="subtle" :description="achievementDetail.error" />
@@ -839,37 +883,85 @@ const steamReadAgo = computed(() => ago(view.value?.steamReadAt))
           This game is marked as private in Steam, and Steam doesn't share the achievements of private games, not even with
           your own API key.
         </p>
-        <p v-else-if="achievementDetail.data.achievements === null" class="text-sm text-muted">
+        <p v-else-if="achievementDetail.data.groups === null" class="text-sm text-muted">
           Not fetched yet: games you haven't played need no list, the others follow in the background.
         </p>
-        <div v-else class="flex max-h-[60vh] flex-col gap-4 overflow-y-auto pr-1">
-          <section v-if="achievementGroups.locked.length > 0" class="flex flex-col gap-2">
-            <h3 class="text-sm font-semibold">{{ achievementGroups.locked.length }} left, most common first</h3>
-            <div v-for="a in achievementGroups.locked" :key="a.id" class="flex items-start gap-3 text-sm">
-              <UIcon name="i-lucide-lock" class="mt-0.5 size-4 shrink-0 text-muted" />
+        <div v-else class="flex flex-col gap-6">
+          <!-- Overview: counted progress, one bar segment per counted set, and a legend in the same colors. -->
+          <div v-if="detailSummary" class="flex flex-col gap-3">
+            <div class="flex items-center gap-3">
+              <span class="text-2xl font-semibold tabular-nums">{{ detailSummary.unlocked ?? '?' }} / {{ detailSummary.total }}</span>
+              <UBadge v-if="detailSummary.perfect" color="success" variant="subtle" icon="i-lucide-medal">100%</UBadge>
+              <span v-else class="text-muted tabular-nums">{{ detailSummary.percent }}%</span>
+            </div>
+            <div class="flex h-2.5 w-full gap-0.5">
+              <span
+                v-for="s in detailSegments"
+                :key="s.id"
+                class="h-full overflow-hidden rounded-full bg-elevated"
+                :style="{ flex: `${Math.max(s.total, 1)} 1 0` }"
+              >
+                <span class="block h-full" :class="s.color" :style="{ width: `${s.total === 0 ? 0 : Math.floor((s.unlocked / s.total) * 100)}%` }" />
+              </span>
+            </div>
+            <ul v-if="detailSummary.sets.length > 0" class="flex flex-col gap-1 text-sm">
+              <li v-for="s in detailSummary.sets" :key="s.id" class="flex items-center gap-2">
+                <span class="size-2.5 shrink-0 rounded-full" :class="setColor(s.id) ?? 'bg-accented'" />
+                <span :class="s.achievable && !s.archived ? '' : 'text-muted'">{{ s.name }}</span>
+                <UBadge v-if="s.dlc" color="neutral" variant="outline" size="sm">DLC</UBadge>
+                <span v-if="!s.achievable" class="text-xs text-muted">not owned, not counted</span>
+                <span v-else-if="s.archived" class="text-xs text-muted">archived, not counted</span>
+                <span class="ml-auto tabular-nums text-muted">{{ s.unlocked }} / {{ s.total }}</span>
+              </li>
+            </ul>
+            <div class="flex flex-wrap gap-2">
+              <UBadge v-if="detailSummary.rarestLeftPercent !== null" color="neutral" variant="subtle" icon="i-lucide-gem">
+                Rarest left: {{ sharePercent(detailSummary.rarestLeftPercent) }} of players
+              </UBadge>
+              <UBadge v-if="detailSummary.multiplayerLeft > 0" color="warning" variant="subtle" icon="i-lucide-users">
+                {{ detailSummary.multiplayerLeft }} may need other players
+              </UBadge>
+              <UBadge v-if="detailSummary.notCounted > 0" color="neutral" variant="subtle" icon="i-lucide-circle-slash">
+                {{ detailSummary.notCounted }} not counted
+              </UBadge>
+            </div>
+          </div>
+
+          <!-- One section per set: what's left first (most common first), then unlocked (newest first), archived last. -->
+          <section v-for="g in achievementDetail.data.groups" :key="g.id" class="flex flex-col gap-2" :class="g.counted ? '' : 'opacity-70'">
+            <div class="flex items-center gap-2 border-b border-default pb-1">
+              <span class="size-2.5 shrink-0 rounded-full" :class="setColor(g.id) ?? 'bg-accented'" />
+              <h3 class="text-sm font-semibold">{{ g.name }}</h3>
+              <span class="ml-auto text-sm tabular-nums text-muted">{{ g.unlocked }} / {{ g.total }}</span>
+            </div>
+            <div v-for="a in g.achievements" :key="a.id" class="flex items-start gap-3 text-sm" :class="a.archived ? 'opacity-60' : ''">
+              <UIcon
+                :name="a.archived ? 'i-lucide-archive' : a.unlockedAt ? 'i-lucide-check' : 'i-lucide-lock'"
+                class="mt-0.5 size-4 shrink-0"
+                :class="a.unlockedAt && !a.archived ? 'text-success' : 'text-muted'"
+              />
               <div class="min-w-0 flex-1">
                 <div class="font-medium">{{ a.name }}</div>
-                <div class="text-muted">{{ a.description || 'Hidden until unlocked' }}</div>
+                <div class="text-muted">{{ a.description || (a.hidden ? 'Hidden until unlocked' : '') }}</div>
+                <div v-if="a.progress && !a.unlockedAt && !a.archived" class="mt-1 flex items-center gap-2 text-xs tabular-nums text-muted">
+                  <span class="h-1 w-24 overflow-hidden rounded-full bg-elevated">
+                    <span class="block h-full rounded-full bg-primary" :style="{ width: `${Math.floor((a.progress.current / a.progress.max) * 100)}%` }" />
+                  </span>
+                  {{ a.progress.current.toLocaleString() }} / {{ a.progress.max.toLocaleString() }}
+                </div>
               </div>
-              <UBadge v-if="a.maybeMultiplayer" color="warning" variant="subtle" size="sm" icon="i-lucide-users">May need others</UBadge>
-              <span class="w-14 shrink-0 text-right tabular-nums" :class="(a.globalPercent ?? 100) < 5 ? 'text-error' : 'text-muted'">
+              <UTooltip v-if="a.maybeMultiplayer && !a.unlockedAt && !a.archived" text="Its name or description mentions other players">
+                <UIcon name="i-lucide-users" class="mt-0.5 size-4 shrink-0 text-warning" />
+              </UTooltip>
+              <span v-if="a.archived" class="shrink-0 text-muted">archived</span>
+              <span v-else-if="a.unlockedAt" class="shrink-0 text-muted">{{ dateFormat.format(a.unlockedAt) }}</span>
+              <span v-else class="w-14 shrink-0 text-right tabular-nums" :class="(a.globalPercent ?? 100) < 5 ? 'text-error' : 'text-muted'">
                 {{ sharePercent(a.globalPercent) }}
               </span>
             </div>
           </section>
-          <section v-if="achievementGroups.unlocked.length > 0" class="flex flex-col gap-2">
-            <h3 class="text-sm font-semibold">{{ achievementGroups.unlocked.length }} unlocked, newest first</h3>
-            <div v-for="a in achievementGroups.unlocked" :key="a.id" class="flex items-start gap-3 text-sm">
-              <UIcon name="i-lucide-check" class="mt-0.5 size-4 shrink-0 text-success" />
-              <div class="min-w-0 flex-1">
-                <div class="font-medium">{{ a.name }}</div>
-                <div class="text-muted">{{ a.description }}</div>
-              </div>
-              <span class="shrink-0 text-muted">{{ a.unlockedAt ? dateFormat.format(a.unlockedAt) : '' }}</span>
-            </div>
-          </section>
         </div>
       </template>
-    </UModal>
+    </USlideover>
   </div>
 </template>
