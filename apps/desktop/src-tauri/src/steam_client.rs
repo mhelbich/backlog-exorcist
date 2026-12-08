@@ -20,6 +20,8 @@ const TARGET_TITLE: &str = "SharedJSContext";
 const TIMEOUT: Duration = Duration::from_secs(20);
 const MAX_APPS: usize = 10_000;
 const MAX_NAME: usize = 100;
+/// Batches of 25 that may each wait 4 s for details stay well within TIMEOUT.
+const MAX_OWNERSHIP: usize = 50;
 
 #[derive(Serialize, Debug, PartialEq)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
@@ -70,6 +72,18 @@ pub struct ClientState {
     hidden: Vec<u32>,
     collections: Vec<Collection>,
     apps: Vec<ClientApp>,
+    /// The store country Steam prices for (`GetIPCountry`); core checks the format.
+    #[serde(default)]
+    country: Option<String>,
+}
+
+/// A game's license flags (`eAppOwnershipFlags`) and whether it's free to play.
+#[derive(Serialize, Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Ownership {
+    app_id: u32,
+    flags: u32,
+    free_app: bool,
 }
 
 /// A game's library logo as the client loads it with the game's details. Core checks the file name
@@ -131,8 +145,11 @@ const USER_COLLECTIONS_JS: &str = r#"const userCollections = () => {
 /// list (ended playtests). Numbers Steam leaves at 0 or unset come back as null.
 pub fn read_state_js(extra: &[u32]) -> String {
     format!(
-        r#"(() => {{
+        r#"(async () => {{
   {USER_COLLECTIONS_JS}
+  // The store country Steam prices for; cosmetic, so a failure leaves it unknown.
+  let country = null;
+  try {{ const c = await SteamClient.User.GetIPCountry(); if (/^[A-Z]{{2}}$/.test(c)) country = c; }} catch {{}}
   const ids = (c) => (c && c.allApps ? c.allApps : []).map((a) => a.appid).filter(Number.isInteger);
   const num = (v) => {{ const n = Number(v); return Number.isFinite(n) && n > 0 ? Math.floor(n) : null; }};
   const app = (a, inLibrary) => ({{
@@ -154,6 +171,7 @@ pub fn read_state_js(extra: &[u32]) -> String {
     }})),
     apps: [...listed.map((a) => app(a, true)), ...unlisted.map((a) => app(a, false))]
       .filter((a) => Number.isInteger(a.appId) && a.appId > 0),
+    country,
   }};
 }})()"#,
         extra = json!(extra)
@@ -183,6 +201,29 @@ pub fn app_logo_js(app_id: u32) -> String {
     heightPct: num(p.nHeightPct),
   }};
 }})()"#
+    )
+}
+
+/// License flags per game, from the details the game page loads. Up to MAX_OWNERSHIP apps per call,
+/// 25 at a time; a game whose details don't arrive in 4 s is left out.
+pub fn ownership_js(app_ids: &[u32]) -> String {
+    format!(
+        r#"(async () => {{
+  const ids = {ids};
+  const one = (id) => Promise.race([appDetailsStore.RequestAppDetails(id), new Promise((r) => setTimeout(() => r(null), 4000))]);
+  const out = [];
+  for (let i = 0; i < ids.length; i += 25) {{
+    const batch = ids.slice(i, i + 25);
+    const details = await Promise.all(batch.map(one));
+    batch.forEach((id, j) => {{
+      const d = details[j];
+      if (d && Number.isInteger(d.eAppOwnershipFlags) && d.eAppOwnershipFlags >= 0)
+        out.push({{ appId: id, flags: d.eAppOwnershipFlags, freeApp: d.bIsFreeApp === true }});
+    }});
+  }}
+  return out;
+}})()"#,
+        ids = json!(app_ids)
     )
 }
 
@@ -428,6 +469,16 @@ pub async fn steam_client_app_logo(app_id: u32) -> Result<Option<AppLogo>, Strin
 }
 
 #[tauri::command]
+pub async fn steam_client_ownership(app_ids: Vec<u32>) -> Result<Vec<Ownership>, String> {
+    validate_app_ids(&app_ids)?;
+    if app_ids.len() > MAX_OWNERSHIP {
+        return Err(format!("At most {MAX_OWNERSHIP} apps per call."));
+    }
+    serde_json::from_value(evaluate(&ownership_js(&app_ids)).await?)
+        .map_err(|_| "The Steam client sent license data in an unexpected shape.".to_string())
+}
+
+#[tauri::command]
 pub async fn steam_client_set_hidden(app_ids: Vec<u32>, hidden: bool) -> Result<(), String> {
     validate_app_ids(&app_ids)?;
     evaluate(&set_hidden_js(&app_ids, hidden)).await.map(|_| ())
@@ -496,6 +547,13 @@ mod tests {
             set_hidden_js(&[1, 2], true),
             "(async () => { await collectionStore.SetAppsAsHidden([1,2], true); return true; })()"
         );
+    }
+
+    #[test]
+    fn embeds_ownership_app_ids_as_a_json_array() {
+        let js = ownership_js(&[230_410, 1_942_280]);
+        assert!(js.contains("const ids = [230410,1942280];"));
+        assert!(js.contains("d.eAppOwnershipFlags"));
     }
 
     #[test]
@@ -625,6 +683,10 @@ mod tests {
             let logo = steam_client_app_logo(230_410).await.expect("logo");
             println!("logo: {logo:?}");
             assert!(logo.is_some_and(|l| l.file.ends_with(".png")));
+            println!("country: {:?}", state.country);
+            let owned = steam_client_ownership(vec![230_410, 1_942_280]).await.expect("ownership");
+            println!("ownership: {owned:?}");
+            assert_eq!(owned.len(), 2);
         });
     }
 }

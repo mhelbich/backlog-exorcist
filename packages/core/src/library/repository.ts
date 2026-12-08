@@ -3,7 +3,17 @@ import { isMark, type Mark, type MarkMap } from '../domain/mark.ts'
 import type { Achievement, AchievementRecord, AchievementRecords, AchievementSet } from '../domain/achievements.ts'
 import { reviveLogoRecord, type LogoRecord } from '../domain/logo.ts'
 import type { ClientApp, ClientSnapshot, SteamClientCollection } from '../domain/steam-client.ts'
-import type { StoreCategory, StoreDetails, StoreNames, StoreRecord, StoreRecords, StoreReview } from '../domain/store.ts'
+import { reviveOwnershipRecord, type OwnershipRecord } from '../domain/ownership.ts'
+import {
+  isCountryCode,
+  type StoreCategory,
+  type StoreDetails,
+  type StoreNames,
+  type StorePrice,
+  type StoreRecord,
+  type StoreRecords,
+  type StoreReview,
+} from '../domain/store.ts'
 import type { KeyValueStorage } from '../ports.ts'
 import { isRecord, safeJson } from '../util/json.ts'
 
@@ -26,6 +36,8 @@ const KEYS = {
   achievements: 'achievements.v1',
   /** Library logos from the Steam client, per app, with their lookup time. */
   logos: 'steam.logos.v1',
+  /** License flags from the Steam client, per app, with their check time. */
+  ownership: 'steam.ownership.v1',
 } as const
 
 /** Serializes core state into a KeyValueStorage. Corrupt entries read as "absent" rather than crashing the app. */
@@ -110,13 +122,14 @@ export class LibraryRepository {
   async getClientSnapshot(): Promise<ClientSnapshot | null> {
     const parsed = safeJson(await this.#storage.get(KEYS.client))
     if (!isRecord(parsed)) return null
-    const { readAt, hidden, collections, apps } = parsed
+    const { readAt, hidden, collections, apps, country } = parsed
     if (typeof readAt !== 'string' || !Array.isArray(hidden) || !Array.isArray(collections) || !Array.isArray(apps)) return null
     return {
       readAt: new Date(readAt),
       hidden: hidden.filter(isId),
       collections: collections.filter(isRecord).map(reviveCollection).filter((c) => c !== null),
       apps: apps.filter(isRecord).map(reviveClientApp).filter((a) => a !== null),
+      country: isCountryCode(country) ? country : null,
     }
   }
 
@@ -236,6 +249,24 @@ export class LibraryRepository {
     await this.#storage.set(KEYS.logos, JSON.stringify(out))
   }
 
+  async getOwnershipRecords(): Promise<Map<number, OwnershipRecord>> {
+    const parsed = safeJson(await this.#storage.get(KEYS.ownership))
+    const records = new Map<number, OwnershipRecord>()
+    if (!isRecord(parsed)) return records
+    for (const [key, raw] of Object.entries(parsed)) {
+      const appId = Number(key)
+      const record = reviveOwnershipRecord(raw)
+      if (isId(appId) && record !== null) records.set(appId, record)
+    }
+    return records
+  }
+
+  async saveOwnershipRecords(records: ReadonlyMap<number, OwnershipRecord>): Promise<void> {
+    const out: Record<number, unknown> = {}
+    for (const [appId, record] of records) out[appId] = { ...record, checkedAt: record.checkedAt.toISOString() }
+    await this.#storage.set(KEYS.ownership, JSON.stringify(out))
+  }
+
   async clear(): Promise<void> {
     await Promise.all(Object.values(KEYS).map((key) => this.#storage.delete(key)))
   }
@@ -317,6 +348,22 @@ function reviveStoreDetails(raw: Record<string, unknown>): StoreDetails {
     releasedAt: typeof releasedAt === 'string' ? new Date(releasedAt) : null,
     free: raw['free'] === true,
     description: typeof description === 'string' ? description : null,
+    // Absent: fetched before prices, so the next enrich fetches it again (isStale).
+    ...('price' in raw ? { price: isRecord(raw['price']) ? revivePrice(raw['price']) : null } : {}),
+    ...('unlisted' in raw ? { unlisted: raw['unlisted'] === true } : {}),
+  }
+}
+
+function revivePrice(raw: Record<string, unknown>): StorePrice | null {
+  const { country, finalCents, formatted, originalCents, formattedOriginal, discountPct } = raw
+  if (!isCountryCode(country) || !isId(finalCents) || typeof formatted !== 'string') return null
+  return {
+    country,
+    finalCents,
+    formatted,
+    originalCents: isId(originalCents) ? originalCents : null,
+    formattedOriginal: typeof formattedOriginal === 'string' ? formattedOriginal : null,
+    discountPct: numberOrNull(discountPct) ?? 0,
   }
 }
 

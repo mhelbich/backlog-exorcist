@@ -57,7 +57,7 @@ function openInLibrary(row: Row) {
     libraryViews.viewId.value = `status:${status.key}`
   } else {
     libraryViews.viewId.value = 'all'
-    libraryViews.collection.value = `c:${row.name}`
+    libraryViews.collection.value = [`c:${row.name}`]
   }
   void navigateTo('/')
 }

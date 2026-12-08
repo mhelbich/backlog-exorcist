@@ -1,4 +1,4 @@
-import { statusesOf, type AchievementSummary, type AppKind, type LibraryEntry, type Mark, type PlaytimeBucket, type ResolvedStatus, type StoreReview } from '@backlog-exorcist/core'
+import { statusesOf, type Acquisition, type AchievementSummary, type AppKind, type LibraryEntry, type Mark, type PlaytimeBucket, type ResolvedStatus, type StorePrice, type StoreReview } from '@backlog-exorcist/core'
 
 /** One library table row: a library entry with its queued Steam changes, flattened for display. */
 export interface Row {
@@ -29,6 +29,12 @@ export interface Row {
   achievements: AchievementSummary | null
   /** Status keys (ADR 0017), queued changes included: none, one, or several when Steam has it in more than one. */
   statuses: readonly string[]
+  /** How it was obtained (license flags); null until checked. */
+  acquisition: Acquisition | null
+  /** Today's store price; null when not for sale on its own or not fetched yet. */
+  price: StorePrice | null
+  /** No longer in the Steam store (unlisted, or unknown to the store). */
+  delisted: boolean
 }
 
 export interface PendingForApp {
@@ -62,6 +68,9 @@ export function toRow(e: LibraryEntry, pending: PendingForApp | undefined, statu
     metacritic: e.steam?.metacriticScore ?? null,
     achievements: e.achievements,
     statuses: statusesOf(membership, statuses),
+    acquisition: e.acquisition,
+    price: e.store?.price ?? null,
+    delisted: e.delisted,
   }
 }
 

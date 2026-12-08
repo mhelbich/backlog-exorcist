@@ -1,4 +1,5 @@
 import type { ClientAppLogo } from '../domain/logo.ts'
+import type { ClientOwnership } from '../domain/ownership.ts'
 import type { ClientApp, SteamClientCollection, SteamClientState, SteamClientStatus } from '../domain/steam-client.ts'
 import type { Clock, HttpClient, HttpResponse, KeyValueStorage, SteamClientBridge } from '../ports.ts'
 
@@ -63,6 +64,8 @@ export class FakeSteamClientBridge implements SteamClientBridge {
   collections: SteamClientCollection[] = []
   readonly ignore = new Set<number>()
   apps: ClientApp[] = []
+  /** The store country the client reports; null like a client that doesn't say. */
+  country: string | null = null
   /** Apps the client knows by ID but doesn't list; returned only when asked for. */
   unlisted: ClientApp[] = []
   readonly calls: string[] = []
@@ -82,7 +85,20 @@ export class FakeSteamClientBridge implements SteamClientBridge {
       hidden: [...this.hidden],
       collections: this.collections.map((c) => ({ ...c })),
       apps: [...this.apps, ...extra],
+      country: this.country,
     })
+  }
+
+  /** License flags by app ID; an app without an entry has no details. */
+  readonly ownershipFlags = new Map<number, Omit<ClientOwnership, 'appId'>>()
+
+  ownership(appIds: readonly number[]): Promise<ClientOwnership[]> {
+    this.calls.push(`ownership(${appIds.join(',')})`)
+    if (this.statusValue.kind !== 'ready') return Promise.reject(new Error('Steam is not running in debug mode.'))
+    return Promise.resolve(appIds.flatMap((appId) => {
+      const o = this.ownershipFlags.get(appId)
+      return o ? [{ appId, ...o }] : []
+    }))
   }
 
   /** Logos by app ID; an app without an entry has none. */

@@ -23,6 +23,7 @@ import {
   type SchemaAchievement,
 } from '../domain/achievements.ts'
 import { logoDue, toGameLogo, type GameLogo, type LogoRecord } from '../domain/logo.ts'
+import { acquisitionOf, OWNERSHIP_BATCH, ownershipDue, type Acquisition, type OwnershipRecord } from '../domain/ownership.ts'
 import type { Mark } from '../domain/mark.ts'
 import {
   appKind,
@@ -36,9 +37,12 @@ import {
 import { parseProfileInput } from '../domain/profile-input.ts'
 import {
   CATEGORY_TYPE,
+  DEFAULT_STORE_COUNTRY,
+  isDelisted,
   isStale,
   namesNeeded,
   type StoreNames,
+  type StorePrice,
   type StoreRecord,
   type StoreReview,
 } from '../domain/store.ts'
@@ -71,6 +75,18 @@ export interface LibraryEntry {
   readonly store: StoreInfo | null
   /** Achievement progress; null when the game has none or they weren't checked yet (syncAchievements). */
   readonly achievements: AchievementSummary | null
+  /** How it came into the library, from the client's license flags; null until checked (syncOwnership). */
+  readonly acquisition: Acquisition | null
+  /** No longer in the Steam store (unlisted page, or unknown to the store); false until store data was fetched. */
+  readonly delisted: boolean
+}
+
+export interface OwnershipSyncResult {
+  /** Apps whose license flags were missing or old. */
+  readonly due: number
+  readonly checked: number
+  /** Why it stopped early or didn't run; what was checked until then is kept. Null when all went well. */
+  readonly error: string | null
 }
 
 export interface AchievementSyncOptions {
@@ -135,6 +151,8 @@ export interface StoreInfo {
   readonly releasedAt: Date | null
   readonly free: boolean
   readonly description: string | null
+  /** Today's price in the store country of the last Steam read; null when not for sale on its own or not fetched yet. */
+  readonly price: StorePrice | null
 }
 
 export interface SteamInfo {
@@ -320,7 +338,8 @@ export function createLibraryService({ api, storage, clock = systemClock, bridge
       const webApiIds = new Set(snapshot.games.map((g) => g.appId))
       const records = new Map(stored)
       const now = clock.now()
-      const due = [...webApiIds, ...clientOnlyApps(client, webApiIds)].filter((id) => isStale(records.get(id), now, maxAgeDays))
+      const country = client?.country ?? DEFAULT_STORE_COUNTRY
+      const due = [...webApiIds, ...clientOnlyApps(client, webApiIds)].filter((id) => isStale(records.get(id), now, maxAgeDays, country))
 
       let fetched = 0
       let unknown = 0
@@ -331,7 +350,7 @@ export function createLibraryService({ api, storage, clock = systemClock, bridge
         const batch = due.slice(start, start + STORE_ITEMS_BATCH)
         let answer: Map<number, StoreRecord['details']>
         try {
-          answer = await api.getStoreDetails(batch)
+          answer = await api.getStoreDetails(batch, country)
         } catch (e) {
           error = e instanceof Error ? e.message : 'The store lookup failed.'
           break
@@ -500,9 +519,51 @@ export function createLibraryService({ api, storage, clock = systemClock, bridge
       return record.logo
     },
 
+    /**
+     * Check license flags (how each game was obtained) for library apps without them or with old
+     * ones, in batches through the Steam client. Needs Steam in debug mode; otherwise it checks nothing
+     * and they wait for the next time. Progress is saved after each batch; a failure stops the run.
+     */
+    async syncOwnership({ onProgress }: { readonly onProgress?: (done: number, total: number) => void } = {}): Promise<OwnershipSyncResult> {
+      const [snapshot, client, stored] = await Promise.all([repo.getSnapshot(), repo.getClientSnapshot(), repo.getOwnershipRecords()])
+      if (!bridge || snapshot === null || client === null) return { due: 0, checked: 0, error: null }
+      const webApiIds = new Set(snapshot.games.map((g) => g.appId))
+      const now = clock.now()
+      const due = [...webApiIds, ...clientOnlyApps(client, webApiIds)].filter((id) => ownershipDue(stored.get(id), now))
+      if (due.length === 0) return { due: 0, checked: 0, error: null }
+      if ((await bridge.status().catch(() => null))?.kind !== 'ready') {
+        return { due: due.length, checked: 0, error: null }
+      }
+      const records = new Map(stored)
+      let checked = 0
+      onProgress?.(0, due.length)
+      for (let start = 0; start < due.length; start += OWNERSHIP_BATCH) {
+        const batch = due.slice(start, start + OWNERSHIP_BATCH)
+        let answer
+        try {
+          answer = await bridge.ownership(batch)
+        } catch (e) {
+          await repo.saveOwnershipRecords(records)
+          return { due: due.length, checked, error: e instanceof Error ? e.message : String(e) }
+        }
+        const checkedAt = clock.now()
+        const byId = new Map(answer.map((o) => [o.appId, o]))
+        for (const id of batch) {
+          const found = byId.get(id)
+          // Without details (removed apps, odd licenses) it's remembered as unknown, not asked about every time.
+          const record: OwnershipRecord = found ? { flags: found.flags, freeApp: found.freeApp, checkedAt } : { flags: null, freeApp: false, checkedAt }
+          records.set(id, record)
+          checked += 1
+        }
+        await repo.saveOwnershipRecords(records)
+        onProgress?.(checked, due.length)
+      }
+      return { due: due.length, checked, error: null }
+    },
+
     /** The stored library joined with local marks and the last Steam client read; null until the first refresh. */
     async getLibrary(): Promise<LibraryView | null> {
-      const [snapshot, marks, images, client, storeRecords, storeNames, achievementRecords] = await Promise.all([
+      const [snapshot, marks, images, client, storeRecords, storeNames, achievementRecords, ownership] = await Promise.all([
         repo.getSnapshot(),
         repo.getMarks(),
         repo.getImages(),
@@ -510,6 +571,7 @@ export function createLibraryService({ api, storage, clock = systemClock, bridge
         repo.getStoreRecords(),
         repo.getStoreNames(),
         repo.getAchievementRecords(),
+        repo.getOwnershipRecords(),
       ])
       if (snapshot === null) return null
       const steam = steamInfoLookup(client, accountIdOf(snapshot.steamId))
@@ -527,6 +589,9 @@ export function createLibraryService({ api, storage, clock = systemClock, bridge
           triage: info === null || (info.inLibrary && info.kind === 'game'),
           store,
           achievements: summarizeAchievements(achievementRecords.get(game.appId), game, isMultiplayerGame(store)),
+          // Family Sharing is known from the client read even before the flags are checked.
+          acquisition: acquisitionOf(ownership.get(game.appId)) ?? (info?.sharedBy != null ? 'family' : null),
+          delisted: isDelisted(storeRecords.get(game.appId)),
         }
       })
       return {
@@ -608,6 +673,7 @@ function storeInfo(record: StoreRecord | undefined, names: StoreNames | null): S
     releasedAt: d.releasedAt,
     free: d.free,
     description: d.description,
+    price: d.price ?? null,
   }
 }
 

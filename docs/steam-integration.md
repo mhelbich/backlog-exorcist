@@ -87,13 +87,26 @@ Steam's Achievement Sets (client beta since 2026-10-15) let developers split a g
 
 ## How each game was acquired
 
-Only on `store.steampowered.com/account/licenses`: giveaway or purchase, and the date. The page needs a logged-in session.
+The full answer (date, package and acquisition method: Steam Store, Retail, Gift/Guest Pass, Complimentary) is only on `store.steampowered.com/account/licenses`, which needs a logged-in store session. The client's `SharedJSContext` (origin `steamloopback.host`) can't read it: `fetch` with credentials fails cross-origin (checked 2026-12-08). No store page is a devtools target unless the user has one open, and running scripts in such a page would go beyond ADR 0004.
+
+What the client does know, per game, after `appDetailsStore.RequestAppDetails(appid)` (checked 2026-12-08 on 506 games, about a second per 25):
+
+- `eAppOwnershipFlags`, a bit set (Steam's `EAppOwnershipFlags`): 1 OwnsLicense, 2 FreeLicense, 8 LowViolence, 32 SharedLicense (Family Sharing), 64 FreeWeekend, 128 RetailLicense (CD key), 2048 LicensePermanent, 16384 AutoGrant, 32768 PendingGift, among others.
+- `bIsFreeApp` (free to play), `bFreeRemovableLicense`, `rtPurchased`, `strOwnerSteamID`.
+- The app reads these in batches of 50 (`steam_client_ownership`) after a Steam read. Seen: 413 paid licenses (5 of them low-violence versions, 1 a retail key); 54 free licenses, 19 of them for games that aren't free to play (giveaways and claimed promotions, for example Age of Empires III: DE); 56 free-to-play apps in all; 18 Family Sharing. Bundle keys (Humble and the like) don't set RetailLicense, so key and store purchases can't be told apart here, and gifts aren't marked at all.
+
+Prices: GetItems answers with `best_purchase_option` even without `include_all_purchase_options`: `final_price_in_cents` (a string), and with a running discount `original_price_in_cents`, `formatted_original_price` and `discount_pct`, for the request's `country_code`, without a key or session. There is no currency code, only formatted strings (`4,99€`, `$4.99`, `22,99 zł`), so totals copy the format of one price (`formatPriceLike`). The store country comes from the client: `SteamClient.User.GetIPCountry()` (`DE` here), read with the client state. What was paid is only in the purchase history (`store.steampowered.com/account/history`, logged in; bundles and wallet top-ups show as one line). The store price on the purchase day would need a price history service such as IsThereAnyDeal (API key).
+
+## Delisted games (checked 2026-12-08)
+
+GetItems marks a store page that is no longer sold with `unlisted: true` (success 1, no `best_purchase_option`): Spec Ops: The Line, Burnout Paradise, HITMAN (2016), Metro 2033, Total War: SHOGUN 2, but also Half-Life 2: Episode One and Lost Coast, which are only sold as part of a bundle now. Apps the store no longer knows at all come back with `success: 15` and `visible: false`, sometimes with `unvailable_for_country_restriction` (GTA III, Red Orchestra: Ostfront 41-45). Companion apps (Modern Warfare 2 Multiplayer) and soundtracks have no price but aren't unlisted. On the developer's library, 68 of 506 games are delisted: 45 unknown to the store and 23 unlisted. The app treats both as "no longer in the store" (`isDelisted`); the store gives no date.
 
 ## Junk signals
 
 For scoring in slice 2:
 
-- How the game was acquired: giveaway, bundle, free license
+- How the game was acquired: giveaway, bundle, free license (license flags: claimed free, see above)
+- No longer in the store: delisted games were often grabbed because they were about to go (see "Delisted games")
 - Bundle history: number of bundles from the IsThereAnyDeal API
 - Steam review percentage, weighted by review count (stored per app since the enrichment, `store.details.v1`)
 - The user's own pattern: played briefly long ago, then dropped

@@ -17,5 +17,9 @@ export default defineAppConfig({
         td: 'py-2',
       },
     },
+    // The library's filter panel: several small groups side by side.
+    checkboxGroup: {
+      defaultVariants: { size: 'sm' },
+    },
   },
 })

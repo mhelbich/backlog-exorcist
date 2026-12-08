@@ -4,7 +4,7 @@ import { inDesktopApp } from '~/lib/services'
 /** Library and Steam freshness plus background work, at the bottom of the sidebar. Icons only when collapsed. */
 const props = defineProps<{ collapsed: boolean }>()
 
-const { view, refreshing, readingSteam, enriching, enrichError, syncingAchievements, achievementsError } = useLibrary()
+const { view, refreshing, readingSteam, enriching, enrichError, checkingOwnership, ownershipError, syncingAchievements, achievementsError } = useLibrary()
 
 // "2 minutes ago" goes stale while the app is open, so the clock ticks once a minute.
 const now = ref(Date.now())
@@ -43,11 +43,17 @@ const lines = computed<Line[]>(() => {
         : { key: 'steam', icon: 'i-lucide-folder-sync', text: 'Steam not read yet', tone: 'muted' },
   ]
   if (enriching.value) out.push({ key: 'store', icon: 'i-lucide-loader-circle', spin: true, text: `Store data ${enriching.value.done}/${enriching.value.total}` })
-  else if (syncingAchievements.value) {
+  else if (checkingOwnership.value) {
+    const { done, total } = checkingOwnership.value
+    out.push({ key: 'own', icon: 'i-lucide-loader-circle', spin: true, text: total > 0 ? `Licenses ${done}/${total}` : 'Checking licenses' })
+  } else if (syncingAchievements.value) {
     const { done, total } = syncingAchievements.value
     out.push({ key: 'ach', icon: 'i-lucide-loader-circle', spin: true, text: total > 0 ? `Achievements ${done}/${total}` : 'Checking achievements' })
   }
   if (enrichError.value) out.push({ key: 'store-error', icon: 'i-lucide-triangle-alert', tone: 'warning', text: 'Store data incomplete', tooltip: `${enrichError.value} It's tried again on the next sync.` })
+  if (ownershipError.value) {
+    out.push({ key: 'own-error', icon: 'i-lucide-triangle-alert', tone: 'warning', text: 'Licenses incomplete', tooltip: `${ownershipError.value} It's tried again on the next sync.` })
+  }
   if (achievementsError.value) {
     out.push({ key: 'ach-error', icon: 'i-lucide-triangle-alert', tone: 'warning', text: 'Achievements incomplete', tooltip: `${achievementsError.value} It's tried again on the next sync.` })
   }

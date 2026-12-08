@@ -1,4 +1,4 @@
-import type { Mark, PlaytimeBucket } from '@backlog-exorcist/core'
+import { ACQUISITIONS, type Acquisition, type Mark, type PlaytimeBucket } from '@backlog-exorcist/core'
 import { hasPendingChanges, isAlmostPerfect, type Row } from '~/lib/library-row'
 
 /**
@@ -36,53 +36,88 @@ export const VIEWS: readonly View[] = [
   fixed('perfect', '100% achievements', 'i-lucide-award', false, (r) => r.achievements?.perfect === true),
   fixed('other-apps', 'Playtests, tools and more', 'i-lucide-wrench', false, (r) => !r.triage && r.inLibrary),
   fixed('shared', 'Family shared', 'i-lucide-users', false, (r) => r.shared),
+  fixed('delisted', 'No longer in the store', 'i-lucide-store', false, (r) => r.triage && r.delisted),
   fixed('hidden', 'Hidden in Steam', 'i-lucide-eye-off', false, (r) => r.hidden),
   fixed('not-in-library', 'Not in Steam library', 'i-lucide-circle-off', false, (r) => !r.inLibrary),
   fixed('pending', 'With pending changes', 'i-lucide-clock', false, hasPendingChanges),
 ]
 
-export type BucketFilter = PlaytimeBucket | 'all'
-export type MarkFilter = Mark | 'unmarked' | 'all'
-export type AchievementFilter = 'all' | 'perfect' | 'almost' | 'doable' | 'started' | 'not-started' | 'none'
+/**
+ * Filters are lists: empty means any. Options of one filter combine with OR (never played or under
+ * an hour), different filters with AND. Tags are the exception: a game needs all picked tags.
+ */
+export type BucketFilter = PlaytimeBucket
+export type MarkFilter = Mark | 'unmarked'
+export type AchievementFilter = 'perfect' | 'almost' | 'doable' | 'started' | 'not-started' | 'none'
+export type ObtainedFilter = Acquisition | 'unknown'
+export type StoreFilter = 'listed' | 'delisted'
 
-export const BUCKET_ITEMS = [
-  { label: 'Any playtime', value: 'all' },
+/** How a game was obtained, as the library and the details name it. */
+export const ACQUISITION_LABELS: Record<Acquisition, string> = {
+  paid: 'Paid',
+  claimed: 'Claimed free',
+  'free-to-play': 'Free to play',
+  family: 'Family Sharing',
+  other: 'Other',
+}
+export const ACQUISITION_HINTS: Record<Acquisition, string> = {
+  paid: 'A paid license: bought in the store, activated with a key or received as a gift. Steam doesn’t tell these apart.',
+  claimed: 'A free license for a game that isn’t free to play: a giveaway or a claimed promotion.',
+  'free-to-play': 'Free to play.',
+  family: 'Borrowed through Family Sharing.',
+  other: 'A free weekend or another license that isn’t yours to keep.',
+}
+
+export interface FilterItem<T extends string> {
+  label: string
+  value: T
+}
+
+export const OBTAINED_ITEMS: FilterItem<ObtainedFilter>[] = [
+  ...ACQUISITIONS.map((a) => ({ label: ACQUISITION_LABELS[a], value: a })),
+  { label: 'Not checked yet', value: 'unknown' },
+]
+
+export const BUCKET_ITEMS: FilterItem<BucketFilter>[] = [
   { label: 'Never played', value: 'never' },
   { label: 'Under 1 hour', value: 'under-1h' },
   { label: '1 hour or more', value: 'played' },
-] satisfies { label: string; value: BucketFilter }[]
+]
 
-export const MARK_ITEMS = [
-  { label: 'Any mark', value: 'all' },
+export const MARK_ITEMS: FilterItem<MarkFilter>[] = [
   { label: 'Unmarked', value: 'unmarked' },
   { label: 'Keep', value: 'keep' },
   { label: 'Junk', value: 'junk' },
-] satisfies { label: string; value: MarkFilter }[]
+]
 
-export const ACHIEVEMENT_ITEMS = [
-  { label: 'Any achievements', value: 'all' },
+export const ACHIEVEMENT_ITEMS: FilterItem<AchievementFilter>[] = [
   { label: '100%', value: 'perfect' },
   { label: 'Almost there (80%+)', value: 'almost' },
   { label: 'Started, none need others', value: 'doable' },
   { label: 'Started', value: 'started' },
   { label: 'Not started', value: 'not-started' },
   { label: 'No achievements', value: 'none' },
-] satisfies { label: string; value: AchievementFilter }[]
+]
+
+export const STORE_ITEMS: FilterItem<StoreFilter>[] = [
+  { label: 'In the store', value: 'listed' },
+  { label: 'No longer in the store', value: 'delisted' },
+]
 
 const viewId = ref<ViewId>('triage')
-const bucket = ref<BucketFilter>('all')
-const mark = ref<MarkFilter>('all')
-/** 'all', 'none' (games in no collection) or 'c:<name>'. Select items need non-empty values, and the prefix keeps names apart. */
-const collection = ref('all')
+const bucket = ref<BucketFilter[]>([])
+const mark = ref<MarkFilter[]>([])
+/** 'none' (games in no collection) or 'c:<name>'; the prefix keeps names apart from 'none'. */
+const collection = ref<string[]>([])
 /** Games must have all of these store tags. */
 const tags = ref<string[]>([])
-const achievements = ref<AchievementFilter>('all')
+const achievements = ref<AchievementFilter[]>([])
+const obtained = ref<ObtainedFilter[]>([])
+const store = ref<StoreFilter[]>([])
 
 function achievementsMatch({ achievements: a }: Row, filter: AchievementFilter): boolean {
   const started = a !== null && !a.perfect && !a.private && (a.unlocked ?? 0) > 0
   switch (filter) {
-    case 'all':
-      return true
     case 'perfect':
       return a?.perfect === true
     case 'almost':
@@ -98,17 +133,24 @@ function achievementsMatch({ achievements: a }: Row, filter: AchievementFilter):
   }
 }
 
+/** Any of the picked values matches; nothing picked matches everything. */
+const anyOf = <T>(picked: readonly T[], test: (value: T) => boolean) => picked.length === 0 || picked.some(test)
+
 /** Whether the row passes the filters (not the view). */
 function filtersMatch(row: Row): boolean {
-  if (bucket.value !== 'all' && row.bucket !== bucket.value) return false
-  if (mark.value !== 'all' && (row.mark ?? 'unmarked') !== mark.value) return false
-  if (collection.value === 'none' && row.collections.length > 0) return false
-  if (collection.value.startsWith('c:') && !row.collections.includes(collection.value.slice(2))) return false
-  if (!tags.value.every((t) => row.tags.includes(t))) return false
-  return achievementsMatch(row, achievements.value)
+  return (
+    anyOf(bucket.value, (b) => row.bucket === b) &&
+    anyOf(mark.value, (m) => (row.mark ?? 'unmarked') === m) &&
+    anyOf(collection.value, (c) => (c === 'none' ? row.collections.length === 0 : row.collections.includes(c.slice(2)))) &&
+    tags.value.every((t) => row.tags.includes(t)) &&
+    anyOf(obtained.value, (o) => (row.acquisition ?? 'unknown') === o) &&
+    anyOf(store.value, (s) => row.delisted === (s === 'delisted')) &&
+    anyOf(achievements.value, (f) => achievementsMatch(row, f))
+  )
 }
 
-const labelOf = <T extends string>(items: readonly { label: string; value: T }[], value: T) => items.find((i) => i.value === value)?.label ?? value
+const labelOf = <T extends string>(items: readonly FilterItem<T>[], value: T) => items.find((i) => i.value === value)?.label ?? value
+const collectionLabel = (value: string) => (value === 'none' ? 'In no collection' : value.slice(2))
 
 export function useLibraryViews() {
   const { usable } = useStatusGroup()
@@ -120,24 +162,27 @@ export function useLibraryViews() {
   const view = computed(() => allViews.value.find((v) => v.id === viewId.value) ?? TRIAGE)
 
   /** The active filters as removable chips. */
+  /** One chip per filter, its picked values joined with "or" (they are alternatives); one per tag (all are needed). */
+  const group = <T extends string>(key: string, title: string, picked: readonly T[], label: (value: T) => string, clear: () => void) =>
+    picked.length === 0 ? [] : [{ key, label: `${title}: ${picked.map(label).join(' or ')}`, clear }]
   const chips = computed(() => [
-    ...(bucket.value === 'all' ? [] : [{ key: 'bucket', label: labelOf(BUCKET_ITEMS, bucket.value), clear: () => (bucket.value = 'all') }]),
-    ...(mark.value === 'all' ? [] : [{ key: 'mark', label: `Mark: ${labelOf(MARK_ITEMS, mark.value)}`, clear: () => (mark.value = 'all') }]),
-    ...(collection.value === 'all'
-      ? []
-      : [{ key: 'collection', label: collection.value === 'none' ? 'In no collection' : `In ${collection.value.slice(2)}`, clear: () => (collection.value = 'all') }]),
+    ...group('bucket', 'Playtime', bucket.value, (v) => labelOf(BUCKET_ITEMS, v), () => (bucket.value = [])),
+    ...group('mark', 'Mark', mark.value, (v) => labelOf(MARK_ITEMS, v), () => (mark.value = [])),
+    ...group('collection', 'Collection', collection.value, collectionLabel, () => (collection.value = [])),
     ...tags.value.map((tag) => ({ key: `tag:${tag}`, label: `Tag: ${tag}`, clear: () => (tags.value = tags.value.filter((t) => t !== tag)) })),
-    ...(achievements.value === 'all'
-      ? []
-      : [{ key: 'achievements', label: `Achievements: ${labelOf(ACHIEVEMENT_ITEMS, achievements.value)}`, clear: () => (achievements.value = 'all') }]),
+    ...group('achievements', 'Achievements', achievements.value, (v) => labelOf(ACHIEVEMENT_ITEMS, v), () => (achievements.value = [])),
+    ...group('obtained', 'Obtained', obtained.value, (v) => labelOf(OBTAINED_ITEMS, v), () => (obtained.value = [])),
+    ...group('store', 'Store', store.value, (v) => labelOf(STORE_ITEMS, v), () => (store.value = [])),
   ])
 
   function resetFilters() {
-    bucket.value = 'all'
-    mark.value = 'all'
-    collection.value = 'all'
+    bucket.value = []
+    mark.value = []
+    collection.value = []
     tags.value = []
-    achievements.value = 'all'
+    achievements.value = []
+    obtained.value = []
+    store.value = []
   }
 
   return {
@@ -149,6 +194,8 @@ export function useLibraryViews() {
     collection,
     tags,
     achievements,
+    obtained,
+    store,
     chips,
     resetFilters,
     /** Rows of the active view that pass the filters. */
