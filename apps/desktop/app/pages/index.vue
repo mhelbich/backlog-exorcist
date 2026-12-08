@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { queuedCollectionNames, type Mark, type PendingChange, type StoreReview } from '@backlog-exorcist/core'
+import { ACQUISITIONS, formatPriceLike, queuedCollectionNames, regularCents, type Mark, type PendingChange, type StoreReview } from '@backlog-exorcist/core'
 import type { DropdownMenuItem, TableColumn } from '@nuxt/ui'
 import type { VNode } from 'vue'
 import { fillPercent, setSegments, type SetSegment } from '~/lib/achievement-sets'
 import { kindLabels } from '~/lib/labels'
 import { toRow, type Row } from '~/lib/library-row'
 import { errorMessage, inDesktopApp, openGameInSteam } from '~/lib/services'
-import { ACHIEVEMENT_ITEMS, BUCKET_ITEMS, MARK_ITEMS } from '~/composables/useLibraryViews'
+import { ACHIEVEMENT_ITEMS, ACQUISITION_HINTS, ACQUISITION_LABELS, BUCKET_ITEMS, MARK_ITEMS, OBTAINED_ITEMS, STORE_ITEMS } from '~/composables/useLibraryViews'
 import { dotClass } from '~/composables/useStatusGroup'
 
 const UButton = resolveComponent('UButton')
@@ -20,7 +20,7 @@ const { view, steamId, loading, refreshing, readingSteam, error, load, refresh, 
 onMounted(load)
 const { byApp, edits, queue } = usePendingChanges()
 const views = useLibraryViews()
-const { viewId, allViews, bucket, mark, collection, tags, achievements, chips, resetFilters } = views
+const { viewId, allViews, bucket, mark, collection, tags, achievements, obtained, store, chips, resetFilters } = views
 const statusGroup = useStatusGroup()
 const { statuses, usable: usableStatuses } = statusGroup
 
@@ -54,7 +54,6 @@ const activeView = computed({ get: () => viewId.value, set: (id: string | number
 const collectionItems = computed(() => {
   const names = new Set(allRows.value.flatMap((r) => r.collections))
   return [
-    { label: 'Any collection', value: 'all' },
     { label: 'In no collection', value: 'none' },
     ...[...names].sort((a, b) => a.localeCompare(b)).map((name) => ({ label: name, value: `c:${name}` })),
   ]
@@ -372,6 +371,7 @@ function statusIcons(row: Row): VNode[] {
   const icon = (name: string, text: string, tone = 'text-muted') => tip(text, h(UIcon, { name, class: `size-3.5 shrink-0 ${tone}` }))
   if (row.kind !== null && row.kind !== 'game') icons.push(h(UBadge, { color: 'neutral', variant: 'outline', size: 'xs' }, () => kindLabels[row.kind ?? 'other']))
   if (row.shared) icons.push(icon('i-lucide-users', 'Family shared'))
+  if (row.delisted && row.triage) icons.push(icon('i-lucide-store', 'No longer in the Steam store: delisted, or only sold in a bundle', 'text-warning'))
   if (row.hidden) icons.push(icon('i-lucide-eye-off', 'Hidden in Steam'))
   if (!row.inLibrary) icons.push(icon('i-lucide-circle-off', 'Not in the Steam library', 'text-warning'))
   if (row.pendingHidden !== null) icons.push(icon('i-lucide-clock', row.pendingHidden ? 'Will be hidden' : 'Will be unhidden', 'text-primary'))
@@ -543,6 +543,29 @@ function sortButton(column: SortableColumn, label: string) {
   })
 }
 
+/** Today's price; a running discount shows as a percentage with the regular price in the tooltip. */
+function priceCell({ price, delisted }: Row): VNode {
+  if (price === null) return h('span', { class: 'text-muted' }, delisted ? 'Delisted' : '—')
+  const amount = h('span', { class: 'tabular-nums' }, price.formatted)
+  if (price.discountPct === 0) return amount
+  return h(UTooltip, { text: `Regular price ${price.formattedOriginal ?? ''}, ${price.discountPct}% off right now` }, () =>
+    h('span', { class: 'flex items-center gap-1.5' }, [amount, h('span', { class: 'text-xs text-success tabular-nums' }, `−${price.discountPct}%`)]),
+  )
+}
+
+/**
+ * What the shown games would cost in the store today at regular prices: the ones bought (or not
+ * checked yet), so giveaways, free games and Family Sharing don't count. For the regret.
+ */
+const backlogValue = computed(() => {
+  const priced = shownRows.value.filter((r) => r.price !== null && (r.acquisition === 'paid' || r.acquisition === null))
+  const first = priced[0]?.price
+  if (!first) return null
+  const cents = priced.reduce((sum, r) => sum + (r.price ? regularCents(r.price) : 0), 0)
+  const text = formatPriceLike(first.formattedOriginal ?? first.formatted, cents)
+  return text === null ? null : { text, games: priced.length }
+})
+
 /**
  * Fixed column widths: the table is virtualized, and with automatic layout the columns would be
  * sized by whichever rows happen to be rendered, so they would jump while scrolling. Name takes the rest.
@@ -622,6 +645,26 @@ const columns: TableColumn<Row>[] = [
     cell: ({ row }) => achievementCell(row.original),
   },
   {
+    id: 'obtained',
+    meta: width('w-32'),
+    accessorFn: (row) => (row.acquisition === null ? undefined : ACQUISITIONS.indexOf(row.acquisition)),
+    sortUndefined: 'last',
+    header: ({ column }) => sortButton(column, 'Obtained'),
+    cell: ({ row }) => {
+      const a = row.original.acquisition
+      if (a === null) return h('span', { class: 'text-muted' }, '—')
+      return h(UTooltip, { text: ACQUISITION_HINTS[a] }, () => h('span', { class: a === 'paid' ? 'text-sm' : 'text-sm text-muted' }, ACQUISITION_LABELS[a]))
+    },
+  },
+  {
+    id: 'price',
+    meta: width('w-28'),
+    accessorFn: (row) => row.price?.finalCents,
+    sortUndefined: 'last',
+    header: ({ column }) => sortButton(column, 'Price'),
+    cell: ({ row }) => priceCell(row.original),
+  },
+  {
     accessorKey: 'playtimeMinutes',
     meta: width('w-28'),
     header: ({ column }) => sortButton(column, 'Playtime'),
@@ -647,6 +690,8 @@ const COLUMN_LABELS: Record<string, string> = {
   status: 'Status',
   collections: 'Collections',
   achievements: 'Achievements',
+  obtained: 'Obtained',
+  price: 'Price',
   playtimeMinutes: 'Playtime',
   lastPlayedAt: 'Last played',
 }
@@ -705,14 +750,26 @@ const columnItems = computed<DropdownMenuItem[]>(() =>
               <UBadge v-if="chips.length > 0" color="primary" variant="subtle" size="sm">{{ chips.length }}</UBadge>
             </UButton>
             <template #content>
-              <div class="flex w-80 flex-col gap-3 p-3">
-                <UFormField label="Playtime"><USelect v-model="bucket" :items="BUCKET_ITEMS" class="w-full" /></UFormField>
-                <UFormField label="Mark"><USelect v-model="mark" :items="MARK_ITEMS" class="w-full" /></UFormField>
-                <UFormField v-if="view.steamReadAt" label="Collection"><USelect v-model="collection" :items="collectionItems" class="w-full" /></UFormField>
-                <UFormField v-if="tagItems.length > 0" label="Tags">
+              <!-- Short lists are checkboxes in the panel: a nested select would be a modal layer of its own. -->
+              <div class="flex w-[34rem] flex-col gap-4 p-4">
+                <div class="grid grid-cols-2 gap-x-6 gap-y-4">
+                  <div class="flex flex-col gap-4">
+                    <UCheckboxGroup v-model="bucket" legend="Playtime" :items="BUCKET_ITEMS" />
+                    <UCheckboxGroup v-model="mark" legend="Mark" :items="MARK_ITEMS" />
+                    <UCheckboxGroup v-model="store" legend="Steam store" :items="STORE_ITEMS" />
+                  </div>
+                  <div class="flex flex-col gap-4">
+                    <UCheckboxGroup v-model="achievements" legend="Achievements" :items="ACHIEVEMENT_ITEMS" />
+                    <UCheckboxGroup v-if="view.steamReadAt" v-model="obtained" legend="Obtained" :items="OBTAINED_ITEMS" />
+                  </div>
+                </div>
+                <UFormField v-if="view.steamReadAt" label="Collections" hint="Any of them">
+                  <USelectMenu v-model="collection" :items="collectionItems" value-key="value" multiple placeholder="Any collection" :search-input="{ placeholder: 'Filter collections' }" class="w-full" />
+                </UFormField>
+                <UFormField v-if="tagItems.length > 0" label="Tags" hint="All of them">
                   <USelectMenu v-model="tags" :items="tagItems" value-key="value" multiple placeholder="Any tags" :search-input="{ placeholder: 'Filter tags' }" class="w-full" />
                 </UFormField>
-                <UFormField label="Achievements"><USelect v-model="achievements" :items="ACHIEVEMENT_ITEMS" class="w-full" /></UFormField>
+                <p class="text-xs text-muted">Within a group a game needs one of the checked options; across groups it needs all.</p>
                 <UButton v-if="chips.length > 0" color="neutral" variant="link" icon="i-lucide-x" class="self-start px-0" @click="resetFilters">Clear filters</UButton>
               </div>
             </template>
@@ -726,6 +783,12 @@ const columnItems = computed<DropdownMenuItem[]>(() =>
         </template>
         <template #right>
           <span class="whitespace-nowrap text-sm tabular-nums text-muted">{{ shownRows.length.toLocaleString() }} games · {{ shownHours.toLocaleString() }} h</span>
+          <UTooltip
+            v-if="backlogValue"
+            :text="`What ${backlogValue.games.toLocaleString()} of these would cost in the Steam store today at regular prices. Giveaways, free games and Family Sharing don't count.`"
+          >
+            <span class="whitespace-nowrap text-sm tabular-nums text-muted">· {{ backlogValue.text }}</span>
+          </UTooltip>
           <UDropdownMenu :items="columnItems" :content="{ align: 'end' }">
             <UButton icon="i-lucide-columns-3" color="neutral" variant="ghost" aria-label="Columns" />
           </UDropdownMenu>

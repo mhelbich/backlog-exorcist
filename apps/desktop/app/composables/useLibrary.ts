@@ -22,6 +22,10 @@ const enrichError = ref<string | null>(null)
 const syncingAchievements = ref<{ done: number; total: number } | null>(null)
 /** Why the last achievement fetch stopped early; it's retried on the next load or refresh. */
 const achievementsError = ref<string | null>(null)
+/** License flags being checked in the background: games done and due. Null when idle. */
+const checkingOwnership = ref<{ done: number; total: number } | null>(null)
+/** Why the last license check stopped early; it's retried on the next load or sync. */
+const ownershipError = ref<string | null>(null)
 
 async function run(flag: Ref<boolean>, task: () => Promise<void>): Promise<boolean> {
   flag.value = true
@@ -83,9 +87,28 @@ async function syncAchievements(): Promise<void> {
   }
 }
 
-/** Store data first (tags drive the multiplayer check), then achievements. */
+/**
+ * License flags (how each game was obtained) for games without them, through the Steam client in
+ * the background. Does nothing unless Steam runs in debug mode; cheap when nothing is due.
+ */
+async function syncOwnership(): Promise<void> {
+  if (!inDesktopApp || checkingOwnership.value !== null || view.value?.steamReadAt == null) return
+  checkingOwnership.value = { done: 0, total: 0 }
+  try {
+    const result = await library.syncOwnership({ onProgress: (done, total) => (checkingOwnership.value = { done, total }) })
+    ownershipError.value = result.error
+    if (result.checked > 0) view.value = await library.getLibrary()
+  } catch (e) {
+    ownershipError.value = errorMessage(e)
+  } finally {
+    checkingOwnership.value = null
+  }
+}
+
+/** Store data first (tags drive the multiplayer check, prices need the store country), then licenses and achievements. */
 async function background(): Promise<void> {
   await enrich()
+  await syncOwnership()
   await syncAchievements()
 }
 
@@ -100,6 +123,8 @@ export function useLibrary() {
     enrichError: readonly(enrichError),
     syncingAchievements: readonly(syncingAchievements),
     achievementsError: readonly(achievementsError),
+    checkingOwnership: readonly(checkingOwnership),
+    ownershipError: readonly(ownershipError),
     error,
     load,
 

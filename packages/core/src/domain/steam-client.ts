@@ -44,6 +44,8 @@ export interface SteamClientState {
   readonly collections: readonly SteamClientCollection[]
   /** Every app in the library, plus requested apps the library doesn't list. */
   readonly apps: readonly ClientApp[]
+  /** The store country Steam uses for prices (`GetIPCountry`, e.g. `DE`); null when it didn't say. */
+  readonly country: string | null
 }
 
 /** A stored copy of the client state, so the app can show it while Steam isn't in debug mode. */

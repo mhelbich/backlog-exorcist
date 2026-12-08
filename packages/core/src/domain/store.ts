@@ -16,6 +16,41 @@ export interface StoreTag {
   readonly weight: number
 }
 
+/**
+ * Today's price of the cheapest way to buy the game alone, for one store country. Amounts are in
+ * the currency's smallest unit; the store sends no currency code, only formatted strings.
+ */
+export interface StorePrice {
+  /** The country the store was asked for, e.g. `DE`. */
+  readonly country: string
+  readonly finalCents: number
+  readonly formatted: string
+  /** Without the current discount; null when there's none. */
+  readonly originalCents: number | null
+  readonly formattedOriginal: string | null
+  readonly discountPct: number
+}
+
+/** The regular price: without a discount that runs right now. */
+export const regularCents = (price: StorePrice) => price.originalCents ?? price.finalCents
+
+/**
+ * An amount in the style of a store price (`4,99€`, `$4.99`, `22,99 zł`): its symbol, spacing and
+ * separators, since the store sends no currency code. Null when the template has no number.
+ */
+export function formatPriceLike(template: string, cents: number): string | null {
+  // \s covers the no-break spaces some currencies use between digits.
+  const match = /^(\D*?)(\d[\d.,\s]*\d|\d)(\D*)$/u.exec(template.trim())
+  if (!match) return null
+  const [, prefix = '', number = '', suffix = ''] = match
+  const decimal = /([.,])\d{2}$/.exec(number)?.[1] ?? null
+  const group = decimal === ',' ? '.' : ','
+  const whole = Math.floor(Math.abs(cents) / 100)
+  const grouped = String(whole).replace(/\B(?=(\d{3})+(?!\d))/g, group)
+  const fraction = decimal === null ? '' : `${decimal}${String(Math.abs(cents) % 100).padStart(2, '0')}`
+  return `${cents < 0 ? '-' : ''}${prefix}${grouped}${fraction}${suffix}`
+}
+
 export interface StoreDetails {
   /** At most STORE_TAG_COUNT, highest weight first. */
   readonly tags: readonly StoreTag[]
@@ -28,6 +63,13 @@ export interface StoreDetails {
   readonly releasedAt: Date | null
   readonly free: boolean
   readonly description: string | null
+  /** Null when it isn't for sale on its own (free, delisted, bundles only); absent in data fetched before prices. */
+  readonly price?: StorePrice | null
+  /**
+   * The store page is unlisted: no longer sold (delisted), or only as part of a bundle. Absent in
+   * data fetched before it was read.
+   */
+  readonly unlisted?: boolean
 }
 
 /** What the store said about an app and when. `details` is null when the store doesn't know the app (delisted, test builds). */
@@ -66,10 +108,29 @@ export const STORE_NAMES_MAX_AGE_DAYS = 30
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
-/** Whether an app's store data is missing or old enough to fetch again. */
-export function isStale(record: StoreRecord | undefined, now: Date, maxAgeDays: number = STORE_DETAILS_MAX_AGE_DAYS): boolean {
-  return record === undefined || now.getTime() - record.fetchedAt.getTime() >= maxAgeDays * DAY_MS
+/**
+ * Whether an app's store data is missing or old enough to fetch again; also when it was fetched
+ * before prices and the unlisted flag, or its price is for another store country than `country`.
+ */
+export function isStale(record: StoreRecord | undefined, now: Date, maxAgeDays: number = STORE_DETAILS_MAX_AGE_DAYS, country?: string): boolean {
+  if (record === undefined || now.getTime() - record.fetchedAt.getTime() >= maxAgeDays * DAY_MS) return true
+  const price = record.details?.price
+  if (record.details !== null && (price === undefined || record.details.unlisted === undefined)) return true
+  return country !== undefined && price != null && price.country !== country
 }
+
+/**
+ * No longer in the store: its page is unlisted, or the store doesn't know the app at all (removed,
+ * or blocked in the store country). False while nothing was fetched.
+ */
+export function isDelisted(record: StoreRecord | undefined): boolean {
+  return record !== undefined && (record.details === null || record.details.unlisted === true)
+}
+
+/** Two capital letters, as Steam's store wants them. */
+export const isCountryCode = (value: unknown): value is string => typeof value === 'string' && /^[A-Z]{2}$/.test(value)
+/** The store country when the Steam client didn't say. */
+export const DEFAULT_STORE_COUNTRY = 'US'
 
 /**
  * Whether the names should be fetched again: never fetched, too old, or an ID in the records has no name.

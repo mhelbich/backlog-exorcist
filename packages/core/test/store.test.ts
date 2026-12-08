@@ -3,6 +3,8 @@ import {
   APP_TYPE,
   createLibraryService,
   createSteamWebApi,
+  formatPriceLike,
+  isDelisted,
   isStale,
   LibraryRepository,
   namesNeeded,
@@ -28,13 +30,13 @@ const ORI = 1057090
 const DELISTED = 999999
 
 function portalDetails(): StoreDetails {
-  const details = parseStoreDetails(storeDetailsResponse).get(PORTAL)
+  const details = parseStoreDetails(storeDetailsResponse, 'DE').get(PORTAL)
   if (!details) throw new Error('The fixture has no Portal.')
   return details
 }
 
 describe('parseStoreDetails', () => {
-  const details = parseStoreDetails(storeDetailsResponse)
+  const details = parseStoreDetails(storeDetailsResponse, 'DE')
 
   it('reads tags, categories, reviews and basic info', () => {
     expect(details.get(PORTAL)).toEqual({
@@ -50,8 +52,10 @@ describe('parseStoreDetails', () => {
       releasedAt: new Date(1191999660 * 1000),
       free: false,
       description: null,
+      price: { country: 'DE', finalCents: 245, formatted: '2,45€', originalCents: 979, formattedOriginal: '9,79€', discountPct: 75 },
+      unlisted: false,
     })
-    expect(details.get(WARFRAME)).toMatchObject({ free: true, description: 'Ninjas play free.', categories: [1, 9, 22] })
+    expect(details.get(WARFRAME)).toMatchObject({ free: true, description: 'Ninjas play free.', categories: [1, 9, 22], price: null })
   })
 
   it('keys items by id, so apps the store doesn\'t know (appid 0) map to null', () => {
@@ -61,15 +65,35 @@ describe('parseStoreDetails', () => {
 
   it('treats a review summary without reviews as none, and caps the tags', () => {
     const many = Array.from({ length: STORE_TAG_COUNT + 5 }, (_, i) => ({ tagid: i + 1, weight: 100 - i }))
-    const parsed = parseStoreDetails({
-      response: { store_items: [{ id: 7, success: 1, tags: many, reviews: { summary_filtered: { review_count: 0, percent_positive: 0 } } }] },
-    })
+    const parsed = parseStoreDetails(
+      { response: { store_items: [{ id: 7, success: 1, tags: many, reviews: { summary_filtered: { review_count: 0, percent_positive: 0 } } }] } },
+      'DE',
+    )
     expect(parsed.get(7)?.review).toBeNull()
     expect(parsed.get(7)?.tags).toHaveLength(STORE_TAG_COUNT)
   })
 
+  it('reads the price without a discount, and none for free games or odd amounts', () => {
+    const item = (option: unknown) => ({ id: 7, success: 1, best_purchase_option: option })
+    const parsed = parseStoreDetails(
+      {
+        response: {
+          store_items: [
+            item({ final_price_in_cents: '499', formatted_final_price: '$4.99' }),
+            { ...item({ final_price_in_cents: '0', formatted_final_price: 'Free' }), id: 8 },
+            { ...item({ final_price_in_cents: 499, formatted_final_price: '$4.99' }), id: 9 },
+            { id: 10, success: 1 },
+          ],
+        },
+      },
+      'US',
+    )
+    expect(parsed.get(7)?.price).toEqual({ country: 'US', finalCents: 499, formatted: '$4.99', originalCents: null, formattedOriginal: null, discountPct: 0 })
+    for (const id of [8, 9, 10]) expect(parsed.get(id)?.price, String(id)).toBeNull()
+  })
+
   it('rejects bodies without store_items', () => {
-    expect(() => parseStoreDetails({ response: {} })).toThrow(expect.objectContaining({ kind: 'invalid-response' }) as Error)
+    expect(() => parseStoreDetails({ response: {} }, 'DE')).toThrow(expect.objectContaining({ kind: 'invalid-response' }) as Error)
   })
 })
 
@@ -106,6 +130,16 @@ describe('isStale', () => {
     expect(isStale({ fetchedAt: new Date('2026-12-01T00:00:00Z'), details: null }, now)).toBe(true)
     expect(isStale({ fetchedAt: new Date('2026-12-02T00:00:00Z'), details: null }, now)).toBe(false)
     expect(isStale({ fetchedAt: new Date('2026-12-07T00:00:00Z'), details: null }, now, 1)).toBe(true)
+  })
+
+  it('is true for data fetched before prices, and for prices of another store country', () => {
+    const now = new Date('2026-12-08T00:00:00Z')
+    const fetchedAt = new Date('2026-12-07T00:00:00Z')
+    const { price = null, ...withoutPrice } = portalDetails()
+    expect(isStale({ fetchedAt, details: withoutPrice }, now)).toBe(true)
+    expect(isStale({ fetchedAt, details: { ...withoutPrice, price } }, now, undefined, 'DE')).toBe(false)
+    expect(isStale({ fetchedAt, details: { ...withoutPrice, price } }, now, undefined, 'US')).toBe(true)
+    expect(isStale({ fetchedAt, details: { ...withoutPrice, price: null } }, now, undefined, 'US')).toBe(false)
   })
 })
 
@@ -173,6 +207,7 @@ describe('enrich', () => {
     })
     storage = new MemoryStorage()
     const bridge = new FakeSteamClientBridge()
+    bridge.country = 'DE'
     bridge.apps = [
       { appId: 1942280, name: 'Brotato', appType: APP_TYPE.game, parentAppId: null, inLibrary: true, playtimeMinutes: 0, lastPlayedAt: null, purchasedAt: null, reviewPercent: null, metacriticScore: null, sizeOnDisk: null, ownerAccountId: 5 },
     ]
@@ -235,7 +270,10 @@ describe('enrich', () => {
       releasedAt: new Date(1191999660 * 1000),
       free: false,
       description: null,
+      price: { country: 'DE', finalCents: 245, formatted: '2,45€', originalCents: 979, formattedOriginal: '9,79€', discountPct: 75 },
     })
+    // Prices for the store country of the last Steam read.
+    expect(http.requests.some((u) => u.searchParams.get('input_json')?.includes('"country_code":"DE"'))).toBe(true)
     // A tag without a name is left out.
     expect((await entry(WARFRAME))?.store?.tags).toEqual(['Free to Play', 'Multiplayer'])
     expect((await entry(DELISTED))?.store).toBeNull()
@@ -294,5 +332,33 @@ describe('enrich', () => {
     await library.enrich()
     await library.reset()
     expect(storage.data.size).toBe(0)
+  })
+})
+
+describe('formatPriceLike', () => {
+  it('formats a total in the style of a store price', () => {
+    expect(formatPriceLike('4,99€', 123456)).toBe('1.234,56€')
+    expect(formatPriceLike('$4.99', 123456)).toBe('$1,234.56')
+    expect(formatPriceLike('22,99 zł', 99)).toBe('0,99 zł')
+    expect(formatPriceLike('¥ 1,980', 4567800)).toBe('¥ 45,678')
+    expect(formatPriceLike('Free', 100)).toBeNull()
+  })
+})
+
+describe('isDelisted', () => {
+  // Recorded on 2026-12-08: Spec Ops: The Line answers success 1 with `unlisted: true`; GTA III (12100) with success 15.
+  it('is true for unlisted pages and apps the store doesn’t know, false before a fetch', () => {
+    const fetchedAt = new Date('2026-12-08T00:00:00Z')
+    const specOps = parseStoreDetails({ response: { store_items: [{ id: 50300, success: 1, unlisted: true }, { id: 12100, success: 15 }] } }, 'DE')
+    expect(isDelisted({ fetchedAt, details: specOps.get(50300) ?? null })).toBe(true)
+    expect(isDelisted({ fetchedAt, details: specOps.get(12100) ?? null })).toBe(true)
+    expect(isDelisted({ fetchedAt, details: portalDetails() })).toBe(false)
+    expect(isDelisted(undefined)).toBe(false)
+  })
+
+  it('fetches data from before the flag again', () => {
+    const { unlisted, ...before } = portalDetails()
+    expect(unlisted).toBe(false)
+    expect(isStale({ fetchedAt: new Date('2026-12-07T00:00:00Z'), details: before }, new Date('2026-12-08T00:00:00Z'))).toBe(true)
   })
 })

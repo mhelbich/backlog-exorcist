@@ -1,6 +1,6 @@
 import { isSteamId64, type GameImageUrls, type OwnedGame } from '../domain/game.ts'
 import type { AchievementSchema, PlayerAchievement, SchemaAchievement, UserAchievements } from '../domain/achievements.ts'
-import { STORE_TAG_COUNT, type StoreCategory, type StoreDetails, type StoreReview, type StoreTag } from '../domain/store.ts'
+import { DEFAULT_STORE_COUNTRY, isCountryCode, STORE_TAG_COUNT, type StoreCategory, type StoreDetails, type StorePrice, type StoreReview, type StoreTag } from '../domain/store.ts'
 import type { HttpClient, HttpResponse, SteamWebApi } from '../ports.ts'
 
 export type SteamApiErrorKind =
@@ -107,18 +107,19 @@ export function createSteamWebApi({ http, apiKey, baseUrl = BASE }: SteamWebApiO
       return images
     },
 
-    async getStoreDetails(appIds) {
+    async getStoreDetails(appIds, wanted) {
+      const country = isCountryCode(wanted) ? wanted : DEFAULT_STORE_COUNTRY
       const details = new Map<number, StoreDetails | null>()
       for (let start = 0; start < appIds.length; start += STORE_ITEMS_BATCH) {
         const batch = appIds.slice(start, start + STORE_ITEMS_BATCH)
         const body = await call('/IStoreBrowseService/GetItems/v1/', {
           input_json: JSON.stringify({
             ids: batch.map((appid) => ({ appid })),
-            context: { language: 'english', country_code: 'US' },
+            context: { language: 'english', country_code: country },
             data_request: { include_tag_count: STORE_TAG_COUNT, include_basic_info: true, include_reviews: true, include_release: true },
           }),
         })
-        for (const [appId, value] of parseStoreDetails(body)) details.set(appId, value)
+        for (const [appId, value] of parseStoreDetails(body, country)) details.set(appId, value)
       }
       return details
     },
@@ -366,19 +367,19 @@ export function parseStoreImages(body: unknown): Map<number, GameImageUrls> {
  * doesn't know (delisted, test builds) come with `success` other than 1 and `appid: 0`, so items are
  * keyed by `id`, and they map to null.
  */
-export function parseStoreDetails(body: unknown): Map<number, StoreDetails | null> {
+export function parseStoreDetails(body: unknown, country: string): Map<number, StoreDetails | null> {
   const items = field(field(body, 'response'), 'store_items')
   if (!Array.isArray(items)) throw invalid('GetItems', 'store_items is not an array')
   const details = new Map<number, StoreDetails | null>()
   for (const item of items) {
     const id = field(item, 'id')
     if (typeof id !== 'number' || !Number.isInteger(id) || id <= 0) continue
-    details.set(id, field(item, 'success') === 1 ? parseItemDetails(item) : null)
+    details.set(id, field(item, 'success') === 1 ? parseItemDetails(item, country) : null)
   }
   return details
 }
 
-function parseItemDetails(item: unknown): StoreDetails {
+function parseItemDetails(item: unknown, country: string): StoreDetails {
   const basic = field(item, 'basic_info')
   const description = field(basic, 'short_description')
   const released = field(field(item, 'release'), 'steam_release_date')
@@ -399,6 +400,30 @@ function parseItemDetails(item: unknown): StoreDetails {
     releasedAt: typeof released === 'number' && released > 0 ? new Date(released * 1000) : null,
     free: field(item, 'is_free') === true,
     description: typeof description === 'string' && description.trim() !== '' ? description.trim() : null,
+    price: parsePrice(field(item, 'best_purchase_option'), country),
+    unlisted: field(item, 'unlisted') === true,
+  }
+}
+
+/**
+ * `best_purchase_option`: amounts are strings of the smallest unit (`"739"`); `original_price_in_cents`
+ * and `discount_pct` only come with a running discount. Null when there's no price (free, not for sale).
+ */
+function parsePrice(option: unknown, country: string): StorePrice | null {
+  const cents = (value: unknown) => (typeof value === 'string' && /^\d{1,9}$/.test(value) ? Number(value) : null)
+  const text = (value: unknown) => (typeof value === 'string' && value.trim() !== '' && value.length <= 40 ? value.trim() : null)
+  const finalCents = cents(field(option, 'final_price_in_cents'))
+  const formatted = text(field(option, 'formatted_final_price'))
+  if (finalCents === null || finalCents === 0 || formatted === null) return null
+  const originalCents = cents(field(option, 'original_price_in_cents'))
+  const discounted = originalCents !== null && originalCents > finalCents
+  return {
+    country,
+    finalCents,
+    formatted,
+    originalCents: discounted ? originalCents : null,
+    formattedOriginal: discounted ? text(field(option, 'formatted_original_price')) : null,
+    discountPct: discounted ? Math.round(numberOr(field(option, 'discount_pct'), 0)) : 0,
   }
 }
 

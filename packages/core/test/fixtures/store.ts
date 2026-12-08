@@ -35,6 +35,19 @@ export const storeDetailsResponse = {
           { tagid: 3839, weight: 836 },
         ],
         release: { steam_release_date: 1191999660, original_release_date: 1191999600 },
+        // Shape recorded on 2026-12-08 (DE, a running discount); the amounts are made up.
+        best_purchase_option: {
+          packageid: 469,
+          purchase_option_name: 'Portal',
+          final_price_in_cents: '245',
+          original_price_in_cents: '979',
+          formatted_final_price: '2,45€',
+          formatted_original_price: '9,79€',
+          discount_pct: 75,
+          active_discounts: [{ discount_amount: '734', discount_description: '#discount_desc_preset_weeklong', discount_end_date: 1797271200 }],
+          user_can_purchase_as_gift: true,
+          included_game_count: 1,
+        },
       },
       {
         item_type: 0,

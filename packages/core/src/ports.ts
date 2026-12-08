@@ -1,6 +1,7 @@
 import type { AchievementSchema, PlayerAchievementsAnswer, UserAchievements } from './domain/achievements.ts'
 import type { GameImageUrls, OwnedGame, SteamId64 } from './domain/game.ts'
 import type { ClientAppLogo } from './domain/logo.ts'
+import type { ClientOwnership } from './domain/ownership.ts'
 import type { SteamClientState, SteamClientStatus } from './domain/steam-client.ts'
 import type { StoreCategory, StoreDetails } from './domain/store.ts'
 
@@ -37,8 +38,11 @@ export interface SteamWebApi {
   getOwnedGames(steamId: SteamId64): Promise<OwnedGame[]>
   /** Current image URLs from the store, batched. Apps the store doesn't know are absent from the map. */
   getStoreImages(appIds: readonly number[]): Promise<Map<number, GameImageUrls>>
-  /** Tags, categories, reviews and basic info from the store, batched. Apps the store doesn't know map to null. */
-  getStoreDetails(appIds: readonly number[]): Promise<Map<number, StoreDetails | null>>
+  /**
+   * Tags, categories, reviews, basic info and today's price from the store, batched, with prices for
+   * this store country (two capital letters; others mean US). Apps the store doesn't know map to null.
+   */
+  getStoreDetails(appIds: readonly number[], country: string): Promise<Map<number, StoreDetails | null>>
   /** Display names for tag and category IDs. */
   getStoreNames(): Promise<{ tags: Map<number, string>; categories: Map<number, StoreCategory> }>
   /** How many achievements each game has, batched; games without any map to 0. */
@@ -68,6 +72,8 @@ export interface SteamClientBridge {
   readState(extraAppIds?: readonly number[]): Promise<SteamClientState>
   /** The game's library logo and its placement, loaded with its details; null when it has none. Read only. */
   appLogo(appId: number): Promise<ClientAppLogo | null>
+  /** License flags per game, loaded with its details; apps without details are left out. Read only. */
+  ownership(appIds: readonly number[]): Promise<ClientOwnership[]>
   setHidden(appIds: readonly number[], hidden: boolean): Promise<void>
   /** Adds apps to the static user collection with this name, creating it if there's none. */
   addToCollection(name: string, appIds: readonly number[]): Promise<void>

@@ -5,6 +5,7 @@ import { kindLabels } from '~/lib/labels'
 import type { Row } from '~/lib/library-row'
 import { errorMessage, library } from '~/lib/services'
 import { dotClass } from '~/composables/useStatusGroup'
+import { ACQUISITION_LABELS } from '~/composables/useLibraryViews'
 
 /**
  * Everything about one game: hero art, facts and scores, your triage (mark, collections, hidden),
@@ -117,6 +118,14 @@ const facts = computed(() => {
   out.push({ label: 'Last played', value: e.game.lastPlayedAt ? dateFormat.format(e.game.lastPlayedAt) : 'never', icon: 'i-lucide-calendar-clock' })
   if (e.steam?.purchasedAt) out.push({ label: 'In library since', value: dateFormat.format(e.steam.purchasedAt), icon: 'i-lucide-shopping-bag' })
   if (e.store?.releasedAt) out.push({ label: 'Released', value: dateFormat.format(e.store.releasedAt), icon: 'i-lucide-rocket' })
+  if (e.acquisition) out.push({ label: 'Obtained', value: ACQUISITION_LABELS[e.acquisition], icon: 'i-lucide-key-round' })
+  const price = e.store?.price
+  if (price) {
+    const value = price.discountPct > 0 ? `${price.formatted} (−${price.discountPct}%, usually ${price.formattedOriginal ?? '?'})` : price.formatted
+    out.push({ label: 'Price today', value, icon: 'i-lucide-tag' })
+  } else if (e.delisted) {
+    out.push({ label: 'Steam store', value: 'No longer sold on its own', icon: 'i-lucide-store' })
+  }
   return out
 })
 
