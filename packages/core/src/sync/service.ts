@@ -22,6 +22,17 @@ import {
   type CollectionEdit,
 } from './edits.ts'
 import { changeCount, judgeChange, planChanges, plannedChanges, verifyEdits, verifySync, type SyncFailure, type SyncPlan } from './plan.ts'
+import { InvalidSyncRuleError } from './rules.ts'
+import {
+  deleteStatusGroup,
+  linkedGroup,
+  loadStatusGroup,
+  newStatusGroup,
+  resolveStatuses,
+  saveStatusGroup,
+  statusChanges,
+  type ResolvedStatus,
+} from './status.ts'
 import {
   changesFromAutomations,
   isComplete,
@@ -143,6 +154,63 @@ export function createSteamSyncService({ bridge, library, storage }: SteamSyncDe
       await savePendingChanges(storage, next.changes)
       await saveEdits(storage, next.edits)
       return next
+    },
+
+    /**
+     * The status group with current names and states (ADR 0017); null when it isn't set up. Stores
+     * collection IDs it finds for statuses that only had a name (created since, or made in Steam).
+     */
+    async getStatusGroup(): Promise<ResolvedStatus[] | null> {
+      const group = await loadStatusGroup(storage)
+      if (group === null) return null
+      const resolved = resolveStatuses(group, (await library.getLibrary())?.collections ?? [], await loadEdits(storage))
+      const linked = linkedGroup(group, resolved)
+      if (linked) await saveStatusGroup(storage, linked)
+      return resolved
+    },
+
+    /**
+     * Sets up the status group with these names. Existing writable collections with a name are used;
+     * the others are queued to be created on apply. Throws InvalidSyncRuleError for unusable names.
+     */
+    async setupStatusGroup(names: readonly string[]): Promise<ResolvedStatus[]> {
+      const view = await library.getLibrary()
+      const { group, creates } = newStatusGroup(names, view?.collections ?? [])
+      let state: PendingState = { changes: await loadPendingChanges(storage), edits: await loadEdits(storage) }
+      for (const edit of creates) state = queueEdit(state, edit)
+      await savePendingChanges(storage, state.changes)
+      await saveEdits(storage, state.edits)
+      await saveStatusGroup(storage, group)
+      return resolveStatuses(group, view?.collections ?? [], state.edits)
+    },
+
+    /** Forgets the status group; its collections stay in Steam, with their games. */
+    removeStatusGroup: () => deleteStatusGroup(storage),
+
+    /**
+     * Queues the changes that give these games exactly this status (null: none): into its collection,
+     * out of the group's others. Returns the queue.
+     */
+    async setStatus(appIds: readonly number[], target: string | null): Promise<PendingChange[]> {
+      const group = await loadStatusGroup(storage)
+      if (group === null) throw new InvalidSyncRuleError('No status group is set up.')
+      const view = await library.getLibrary()
+      const pending = await loadPendingChanges(storage)
+      const statuses = resolveStatuses(group, view?.collections ?? [], await loadEdits(storage))
+      if (target !== null && !statuses.some((s) => s.key === target && s.state !== 'missing')) {
+        throw new InvalidSyncRuleError('That status has no collection in Steam anymore.')
+      }
+      const entries = new Map((view?.entries ?? []).map((e) => [e.game.appId, e]))
+      const changes = appIds.flatMap((appId) => {
+        const mine = pending.filter((c): c is Extract<PendingChange, { kind: 'collection' }> => c.kind === 'collection' && c.appId === appId)
+        const membership = {
+          collections: entries.get(appId)?.steam?.collections ?? [],
+          pendingAdd: mine.filter((c) => c.member).map((c) => c.collection),
+          pendingRemove: mine.filter((c) => !c.member).map((c) => c.collection),
+        }
+        return statusChanges(appId, membership, statuses, target)
+      })
+      return queue(changes)
     },
 
     async clearPending(): Promise<void> {

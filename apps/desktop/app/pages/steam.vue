@@ -338,8 +338,8 @@ async function restart() {
         </template>
 
         <p v-if="count === 0" class="text-sm text-muted">
-          Nothing queued. Select games in the library and use the <em>Steam</em> menu, edit collections on the Collections page, or queue
-          changes with the automations below.
+          Nothing queued. Select games in the library and set a status or use the <em>Steam</em> menu, or edit collections and run
+          automations on the Collections page.
         </p>
 
         <!-- Reviewed: what applying will actually write -->
@@ -445,9 +445,6 @@ async function restart() {
           </section>
         </div>
       </UCard>
-
-      <!-- Automations -->
-      <AutomationsCard v-if="inDesktopApp" />
     </div>
   </PagePanel>
 </template>

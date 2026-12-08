@@ -83,7 +83,7 @@ describe('library service', () => {
       total: 4,
       totalPlaytimeMinutes: 254640 + 42,
       byBucket: { never: 2, 'under-1h': 1, played: 1 },
-      byMark: { keep: 0, junk: 0, 'play-next': 0, completed: 0, unmarked: 4 },
+      byMark: { keep: 0, junk: 0, unmarked: 4 },
     })
   })
 
@@ -100,8 +100,7 @@ describe('library service', () => {
     await service.refresh()
 
     await service.setMark([999999, 400], 'junk')
-    await service.setMark([1057090], 'play-next')
-    await service.setMark([230410], 'completed')
+    await service.setMark([1057090], 'keep')
     await service.setMark([400], 'keep')
     await service.refresh()
 
@@ -109,13 +108,21 @@ describe('library service', () => {
     const markOf = (appId: number) => view?.entries.find((e) => e.game.appId === appId)?.mark
     expect(markOf(999999)).toBe('junk')
     expect(markOf(400)).toBe('keep')
-    expect(markOf(1057090)).toBe('play-next')
-    expect(markOf(230410)).toBe('completed')
-    expect(view?.summary.byMark).toEqual({ keep: 1, junk: 1, 'play-next': 1, completed: 1, unmarked: 0 })
+    expect(markOf(1057090)).toBe('keep')
+    expect(view?.summary.byMark).toEqual({ keep: 2, junk: 1, unmarked: 1 })
 
     await service.setMark([999999], null)
     view = await service.getLibrary()
     expect(markOf(999999)).toBeNull()
+  })
+
+  it('drops stored marks that are play statuses now (ADR 0017)', async () => {
+    await service.connectProfile(TEST_STEAM_ID)
+    await service.refresh()
+    await storage.set('library.marks.v1', JSON.stringify({ 230410: 'completed', 1057090: 'play-next', 400: 'keep' }))
+    const view = await service.getLibrary()
+    const markOf = (appId: number) => view?.entries.find((e) => e.game.appId === appId)?.mark
+    expect([markOf(230410), markOf(1057090), markOf(400)]).toEqual([null, null, 'keep'])
   })
 
   it('treats corrupt storage as empty instead of crashing', async () => {

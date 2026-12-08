@@ -6,7 +6,8 @@ import { fillPercent, setSegments, type SetSegment } from '~/lib/achievement-set
 import { kindLabels } from '~/lib/labels'
 import { toRow, type Row } from '~/lib/library-row'
 import { errorMessage, inDesktopApp, openGameInSteam } from '~/lib/services'
-import { ACHIEVEMENT_ITEMS, BUCKET_ITEMS, MARK_ITEMS, VIEWS, type ViewId } from '~/composables/useLibraryViews'
+import { ACHIEVEMENT_ITEMS, BUCKET_ITEMS, MARK_ITEMS } from '~/composables/useLibraryViews'
+import { dotClass } from '~/composables/useStatusGroup'
 
 const UButton = resolveComponent('UButton')
 const UCheckbox = resolveComponent('UCheckbox')
@@ -19,29 +20,36 @@ const { view, steamId, loading, refreshing, readingSteam, error, load, refresh, 
 onMounted(load)
 const { byApp, edits, queue } = usePendingChanges()
 const views = useLibraryViews()
-const { viewId, bucket, mark, collection, tags, achievements, chips, resetFilters } = views
+const { viewId, allViews, bucket, mark, collection, tags, achievements, chips, resetFilters } = views
+const statusGroup = useStatusGroup()
+const { statuses, usable: usableStatuses } = statusGroup
 
 // ---- rows, views and filters ---------------------------------------------
-const allRows = computed<Row[]>(() => (view.value?.entries ?? []).map((e) => toRow(e, byApp.value.get(e.game.appId))))
+const allRows = computed<Row[]>(() => (view.value?.entries ?? []).map((e) => toRow(e, byApp.value.get(e.game.appId), usableStatuses.value)))
 const rows = computed(() => views.apply(allRows.value))
 const viewCounts = computed(() => views.countViews(allRows.value))
 
 const tabs = computed(() => {
-  const main = VIEWS.filter((v) => v.main)
-  // A view picked from "More" shows as an extra tab while it's active.
-  const extra = VIEWS.find((v) => v.id === viewId.value && !v.main)
+  const main = allViews.value.filter((v) => v.main)
+  // A view picked from the "Status" or "More" menu shows as an extra tab while it's active.
+  const extra = allViews.value.find((v) => v.id === viewId.value && !v.main)
   return [...main, ...(extra ? [extra] : [])].map((v) => ({ label: v.label, value: v.id, badge: { label: String(viewCounts.value.get(v.id) ?? 0), color: 'neutral' as const, variant: 'soft' as const } }))
 })
-const moreViews = computed<DropdownMenuItem[]>(() =>
-  VIEWS.filter((v) => !v.main).map((v) => ({
-    label: `${v.label} (${viewCounts.value.get(v.id) ?? 0})`,
-    icon: v.icon,
-    type: 'checkbox' as const,
-    checked: viewId.value === v.id,
-    onSelect: () => (viewId.value = v.id),
-  })),
+const viewItem = (v: { id: string; label: string; icon: string }): DropdownMenuItem => ({
+  label: `${v.label} (${viewCounts.value.get(v.id) ?? 0})`,
+  icon: v.icon,
+  type: 'checkbox' as const,
+  checked: viewId.value === v.id,
+  onSelect: () => (viewId.value = v.id),
+})
+const moreViews = computed<DropdownMenuItem[]>(() => allViews.value.filter((v) => !v.main && v.status === null).map(viewItem))
+/** Views per status; without a status group, a pointer to set one up. */
+const statusViews = computed<DropdownMenuItem[][]>(() =>
+  statuses.value === null
+    ? [[{ label: 'Set up play statuses…', icon: 'i-lucide-list-checks', onSelect: () => void navigateTo('/collections') }]]
+    : [allViews.value.filter((v) => v.status !== null).map((v) => ({ ...viewItem(v), icon: undefined, slot: undefined, avatar: undefined, chip: { color: statusGroup.colorOf(v.status ?? '') } }))],
 )
-const activeView = computed({ get: () => viewId.value, set: (id: string | number) => (viewId.value = id as ViewId) })
+const activeView = computed({ get: () => viewId.value, set: (id: string | number) => (viewId.value = String(id)) })
 
 const collectionItems = computed(() => {
   const names = new Set(allRows.value.flatMap((r) => r.collections))
@@ -169,13 +177,40 @@ async function markFor(target: Target, value: Mark | null) {
 }
 const markSelected = (value: Mark | null) => markFor({ rows: selectedRows.value, fromSelection: true }, value)
 
-const markStyle: Record<Mark, { label: string; icon: string; color: 'success' | 'error' | 'info' | 'warning'; bar: string }> = {
+const markStyle: Record<Mark, { label: string; icon: string; color: 'success' | 'error'; bar: string }> = {
   keep: { label: 'Keep', icon: 'i-lucide-heart', color: 'success', bar: 'bg-success' },
   junk: { label: 'Junk', icon: 'i-lucide-ghost', color: 'error', bar: 'bg-error' },
-  'play-next': { label: 'Play next', icon: 'i-lucide-gamepad-2', color: 'info', bar: 'bg-info' },
-  completed: { label: 'Completed', icon: 'i-lucide-trophy', color: 'warning', bar: 'bg-warning' },
 }
-const MARKS: Mark[] = ['keep', 'junk', 'play-next', 'completed']
+const MARKS: Mark[] = ['keep', 'junk']
+
+// ---- play status (ADR 0017) ------------------------------------------------
+/** Names of the status collections: shown as the status, not among the collections. */
+const statusNames = computed(() => new Set(usableStatuses.value.map((s) => s.name)))
+
+async function statusFor(target: Target, key: string | null) {
+  const ids = target.rows.map((r) => r.appId)
+  if (ids.length === 0 || !(await statusGroup.setStatus(ids, key))) return
+  if (target.fromSelection) rowSelection.value = {}
+  const subject = ids.length === 1 ? (target.rows[0]?.name ?? '1 game') : `${ids.length} games`
+  toast.add({
+    title: `${key === null ? 'No status' : statusGroup.nameOf(key)}: ${subject}`,
+    description: 'Queued. Steam gets it when you apply the pending changes.',
+    actions: [{ label: 'Review', color: 'neutral', variant: 'outline', onClick: () => void navigateTo('/steam') }],
+  })
+}
+
+/** Set a status for these games; without a status group, a pointer to set one up. */
+function statusItems(target: Target): DropdownMenuItem[][] {
+  if (statuses.value === null) return [[{ label: 'Set up play statuses…', icon: 'i-lucide-list-checks', onSelect: () => void navigateTo('/collections') }]]
+  return [
+    usableStatuses.value.map((s) => {
+      const { checked, label } = checkState(target.rows, s.name, (r) => r.statuses.includes(s.key))
+      return { label, type: 'checkbox' as const, checked, chip: { color: statusGroup.colorOf(s.key) }, onSelect: () => statusFor(target, s.key) }
+    }),
+    [{ label: 'No status', icon: 'i-lucide-circle-off', disabled: target.rows.every((r) => r.statuses.length === 0), onSelect: () => statusFor(target, null) }],
+  ]
+}
+const statusMenu = computed(() => statusItems({ rows: selectedRows.value, fromSelection: true }))
 
 /** Whether the game is (or, with queued changes, will be) hidden / in the collection. */
 const willBeHidden = (row: Row) => row.pendingHidden ?? row.hidden
@@ -194,10 +229,10 @@ function checkState(target: readonly Row[], label: string, test: (row: Row) => b
 
 function steamItems(target: Target): DropdownMenuItem[][] {
   const hidden = checkState(target.rows, 'Hidden in Steam', willBeHidden)
-  // Collections the app can change, plus new ones that are only queued so far.
-  const names = [...new Set([...writableCollections.value, ...target.rows.flatMap((r) => r.pendingAdd)])].sort((a, b) =>
-    a.localeCompare(b),
-  )
+  // Collections the app can change, plus new ones that are only queued so far; status collections go through the status.
+  const names = [...new Set([...writableCollections.value, ...target.rows.flatMap((r) => r.pendingAdd)])]
+    .filter((name) => !statusNames.value.has(name))
+    .sort((a, b) => a.localeCompare(b))
   const items = names.map((name): DropdownMenuItem => {
     const { checked, label } = checkState(target.rows, name, (r) => willBeIn(r, name))
     // Clicking a full check takes the games out; anything else puts all of them in.
@@ -261,6 +296,7 @@ function rowItems(row: Row): DropdownMenuItem[][] {
           [{ label: 'Clear mark', icon: 'i-lucide-eraser', disabled: row.mark === null, onSelect: () => markFor(target, null) }],
         ],
       },
+      { label: 'Status', icon: 'i-lucide-list-checks', children: statusItems(target) },
     ],
     ...steamItems(target),
   ]
@@ -280,6 +316,7 @@ const detailRow = computed(() => allRows.value.find((r) => r.appId === detail.ap
 const detailEntry = computed(() => view.value?.entries.find((e) => e.game.appId === detail.appId) ?? null)
 const detailSteamMenu = computed(() => (detailRow.value ? steamItems({ rows: [detailRow.value], fromSelection: false }) : []))
 const detailMark = (value: Mark | null) => detailRow.value && markFor({ rows: [detailRow.value], fromSelection: false }, value)
+const detailStatusMenu = computed(() => (detailRow.value ? statusItems({ rows: [detailRow.value], fromSelection: false }) : []))
 const detailOpenInSteam = () => detailRow.value && openGame(detailRow.value)
 
 const newCollection = reactive({ open: false, name: '', target: { rows: [], fromSelection: false } as Target })
@@ -381,12 +418,29 @@ function scoreCell(review: StoreReview | null, metacritic: number | null) {
   return parts.length === 0 ? h('span', { class: 'text-muted' }, '—') : h('div', { class: 'flex items-baseline gap-2' }, parts)
 }
 
+/** The play status with its color; a warning when Steam has the game in more than one status collection. */
+function statusCell(row: Row) {
+  if (row.statuses.length === 0) return h('span', { class: 'text-muted' }, '—')
+  if (row.statuses.length > 1) {
+    const names = row.statuses.map((k) => statusGroup.nameOf(k)).join(', ')
+    return tip(
+      `In ${names}. Setting a status fixes it.`,
+      h(UBadge, { color: 'warning', variant: 'subtle', icon: 'i-lucide-triangle-alert' }, () => `${row.statuses.length} statuses`),
+    )
+  }
+  const key = row.statuses[0] ?? ''
+  return h('span', { class: 'flex min-w-0 items-center gap-2' }, [
+    h('span', { class: `size-2 shrink-0 rounded-full ${dotClass(statusGroup.colorOf(key))}` }),
+    h('span', { class: 'truncate' }, statusGroup.nameOf(key)),
+  ])
+}
+
 /** Collections as quiet chips, with queued additions (+) and removals (struck through). */
 function collectionChips(row: Row) {
   const all = [
     ...row.collections.map((name) => ({ name, state: row.pendingRemove.includes(name) ? 'remove' : 'in' })),
     ...row.pendingAdd.filter((name) => !row.collections.includes(name)).map((name) => ({ name, state: 'add' })),
-  ]
+  ].filter((c) => !statusNames.value.has(c.name))
   const visible = all.slice(0, 2)
   const more = all.slice(2)
   const chip = ({ name, state }: { name: string; state: string }) =>
@@ -525,6 +579,18 @@ const columns: TableColumn<Row>[] = [
     cell: ({ row }) => scoreCell(row.original.review, row.original.metacritic),
   },
   {
+    id: 'status',
+    meta: width('w-36'),
+    // In group order; games without a status last.
+    accessorFn: (row) => {
+      const first = row.statuses[0]
+      return first === undefined ? undefined : usableStatuses.value.findIndex((s) => s.key === first)
+    },
+    sortUndefined: 'last',
+    header: ({ column }) => sortButton(column, 'Status'),
+    cell: ({ row }) => statusCell(row.original),
+  },
+  {
     id: 'collections',
     meta: width('w-48'),
     header: 'Collections',
@@ -562,6 +628,7 @@ const sorting = ref([{ id: 'playtimeMinutes', desc: true }])
 const COLUMN_LABELS: Record<string, string> = {
   cover: 'Cover',
   score: 'Score',
+  status: 'Status',
   collections: 'Collections',
   achievements: 'Achievements',
   playtimeMinutes: 'Playtime',
@@ -597,6 +664,9 @@ const columnItems = computed<DropdownMenuItem[]>(() =>
         <template #trailing>
           <div v-if="view" class="flex items-center gap-1">
             <UTabs v-model="activeView" :items="tabs" :content="false" variant="link" size="sm" color="neutral" />
+            <UDropdownMenu :items="statusViews">
+              <UButton icon="i-lucide-list-checks" color="neutral" variant="ghost" size="sm" trailing-icon="i-lucide-chevron-down">Status</UButton>
+            </UDropdownMenu>
             <UDropdownMenu :items="moreViews">
               <UButton icon="i-lucide-ellipsis" color="neutral" variant="ghost" size="sm" aria-label="More views" />
             </UDropdownMenu>
@@ -729,6 +799,9 @@ const columnItems = computed<DropdownMenuItem[]>(() =>
           <UButton size="sm" color="neutral" variant="ghost" icon="i-lucide-eraser" aria-label="Clear mark" @click="markSelected(null)" />
         </UTooltip>
         <USeparator orientation="vertical" class="h-5" />
+        <UDropdownMenu :items="statusMenu" :content="{ side: 'top' }">
+          <UButton size="sm" color="neutral" variant="ghost" icon="i-lucide-list-checks" trailing-icon="i-lucide-chevron-up">Status</UButton>
+        </UDropdownMenu>
         <UDropdownMenu :items="steamMenu" :content="{ side: 'top' }">
           <UButton size="sm" color="neutral" variant="ghost" icon="i-lucide-folder-sync" trailing-icon="i-lucide-chevron-up">Steam</UButton>
         </UDropdownMenu>
@@ -754,6 +827,7 @@ const columnItems = computed<DropdownMenuItem[]>(() =>
         :entry="detailEntry"
         :row="detailRow"
         :steam-menu="detailSteamMenu"
+        :status-menu="detailStatusMenu"
         @mark="detailMark"
         @open-in-steam="detailOpenInSteam"
       />

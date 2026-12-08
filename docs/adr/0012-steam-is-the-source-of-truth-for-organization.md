@@ -1,6 +1,6 @@
 # 0012. Steam is the source of truth for organization; the app edits it with pending changes
 
-- Status: Proposed
+- Status: Proposed; point 5 (marks) superseded in part by [ADR 0017](0017-verdict-marks-and-a-status-group.md)
 - Date: 2026-12-05
 - Deciders: Matthias
 

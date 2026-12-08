@@ -4,6 +4,7 @@ import type { DropdownMenuItem } from '@nuxt/ui'
 import { kindLabels } from '~/lib/labels'
 import type { Row } from '~/lib/library-row'
 import { errorMessage, library } from '~/lib/services'
+import { dotClass } from '~/composables/useStatusGroup'
 
 /**
  * Everything about one game: hero art, facts and scores, your triage (mark, collections, hidden),
@@ -15,16 +16,16 @@ const props = defineProps<{
   row: Row | null
   /** Hide/unhide and collections, as the library's Steam menu builds them for this game. */
   steamMenu: DropdownMenuItem[][]
+  /** Set the play status, as the library builds it for this game. */
+  statusMenu: DropdownMenuItem[][]
 }>()
 const emit = defineEmits<{ mark: [mark: Mark | null]; openInSteam: [] }>()
 const open = defineModel<boolean>('open', { required: true })
 const tab = defineModel<'overview' | 'achievements'>('tab', { default: 'overview' })
 
-const MARKS: { mark: Mark; label: string; icon: string; color: 'success' | 'error' | 'info' | 'warning' }[] = [
+const MARKS: { mark: Mark; label: string; icon: string; color: 'success' | 'error' }[] = [
   { mark: 'keep', label: 'Keep', icon: 'i-lucide-heart', color: 'success' },
   { mark: 'junk', label: 'Junk', icon: 'i-lucide-ghost', color: 'error' },
-  { mark: 'play-next', label: 'Play next', icon: 'i-lucide-gamepad-2', color: 'info' },
-  { mark: 'completed', label: 'Completed', icon: 'i-lucide-trophy', color: 'warning' },
 ]
 
 // Achievements load when the game opens; switching games while open loads the new one.
@@ -105,6 +106,17 @@ const reviewColor = computed(() => {
 })
 const metacriticColor = (score: number) => (score >= 75 ? 'text-success' : score >= 50 ? 'text-warning' : 'text-error')
 
+// Play status (ADR 0017): the status collections show as the status, not among the collections.
+const statusGroup = useStatusGroup()
+const statusNames = computed(() => new Set(statusGroup.usable.value.map((s) => s.name)))
+const currentStatus = computed(() => {
+  const keys = props.row?.statuses ?? []
+  if (keys.length === 0) return null
+  if (keys.length > 1) return { label: `${keys.length} statuses`, dot: dotClass('warning') }
+  const key = keys[0] ?? ''
+  return { label: statusGroup.nameOf(key), dot: dotClass(statusGroup.colorOf(key)) }
+})
+
 /** Collections with queued additions (+) and removals (struck through). */
 const collections = computed(() => {
   const r = props.row
@@ -112,7 +124,7 @@ const collections = computed(() => {
   return [
     ...r.collections.map((name) => ({ name, state: r.pendingRemove.includes(name) ? 'remove' : 'in' })),
     ...r.pendingAdd.filter((name) => !r.collections.includes(name)).map((name) => ({ name, state: 'add' })),
-  ]
+  ].filter((c) => !statusNames.value.has(c.name))
 })
 const hiddenState = computed(() => {
   const r = props.row
@@ -157,6 +169,14 @@ const hiddenState = computed(() => {
           >
             {{ m.label }}
           </UButton>
+          <USeparator orientation="vertical" class="mx-1 h-5" />
+          <UDropdownMenu :items="statusMenu">
+            <UButton size="sm" color="neutral" variant="ghost" trailing-icon="i-lucide-chevron-down">
+              <span v-if="currentStatus" class="size-2 shrink-0 rounded-full" :class="currentStatus.dot" />
+              <UIcon v-else name="i-lucide-list-checks" class="size-4" />
+              {{ currentStatus?.label ?? 'Status' }}
+            </UButton>
+          </UDropdownMenu>
           <div class="ml-auto flex items-center gap-1">
             <UDropdownMenu :items="steamMenu" :content="{ align: 'end' }">
               <UButton size="sm" color="neutral" variant="ghost" icon="i-lucide-folder-sync" trailing-icon="i-lucide-chevron-down">Steam</UButton>

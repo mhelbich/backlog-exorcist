@@ -6,49 +6,39 @@ import { hasPendingChanges, isAlmostPerfect, type Row } from '~/lib/library-row'
  * about; filters narrow it down further. Module-level state: it survives switching pages.
  */
 
-export type ViewId =
-  | 'triage'
-  | 'never'
-  | 'play-next'
-  | 'almost'
-  | 'all'
-  | 'keep'
-  | 'junk'
-  | 'completed'
-  | 'perfect'
-  | 'other-apps'
-  | 'shared'
-  | 'hidden'
-  | 'not-in-library'
-  | 'pending'
+/** A fixed view's ID, or `status:<key>` for a status of the status group (ADR 0017). */
+export type ViewId = string
 
 export interface View {
   id: ViewId
   label: string
   icon: string
-  /** Shown as a tab; the others are in the "More" menu. */
+  /** Shown as a tab; the others are in the "More" menu, statuses in the "Status" menu. */
   main: boolean
+  /** The status this view shows; null for the fixed views. */
+  status: string | null
   test: (row: Row) => boolean
 }
 
-/** The default view, and the fallback for an unknown one. */
-const TRIAGE: View = { id: 'triage', label: 'To triage', icon: 'i-lucide-inbox', main: true, test: (r) => r.triage }
+/** The default view, and the fallback for an unknown one (a removed status, say). */
+const TRIAGE: View = { id: 'triage', label: 'To triage', icon: 'i-lucide-inbox', main: true, status: null, test: (r) => r.triage }
+
+const fixed = (id: string, label: string, icon: string, main: boolean, test: (row: Row) => boolean): View => ({ id, label, icon, main, status: null, test })
 
 export const VIEWS: readonly View[] = [
   TRIAGE,
-  { id: 'never', label: 'Never played', icon: 'i-lucide-circle-dashed', main: true, test: (r) => r.triage && r.bucket === 'never' },
-  { id: 'play-next', label: 'Play next', icon: 'i-lucide-gamepad-2', main: true, test: (r) => r.mark === 'play-next' },
-  { id: 'almost', label: 'Almost 100%', icon: 'i-lucide-medal', main: true, test: isAlmostPerfect },
-  { id: 'all', label: 'All apps', icon: 'i-lucide-layers', main: true, test: () => true },
-  { id: 'keep', label: 'Keep', icon: 'i-lucide-heart', main: false, test: (r) => r.mark === 'keep' },
-  { id: 'junk', label: 'Junk', icon: 'i-lucide-ghost', main: false, test: (r) => r.mark === 'junk' },
-  { id: 'completed', label: 'Completed', icon: 'i-lucide-trophy', main: false, test: (r) => r.mark === 'completed' },
-  { id: 'perfect', label: '100% achievements', icon: 'i-lucide-award', main: false, test: (r) => r.achievements?.perfect === true },
-  { id: 'other-apps', label: 'Playtests, tools and more', icon: 'i-lucide-wrench', main: false, test: (r) => !r.triage && r.inLibrary },
-  { id: 'shared', label: 'Family shared', icon: 'i-lucide-users', main: false, test: (r) => r.shared },
-  { id: 'hidden', label: 'Hidden in Steam', icon: 'i-lucide-eye-off', main: false, test: (r) => r.hidden },
-  { id: 'not-in-library', label: 'Not in Steam library', icon: 'i-lucide-circle-off', main: false, test: (r) => !r.inLibrary },
-  { id: 'pending', label: 'With pending changes', icon: 'i-lucide-clock', main: false, test: hasPendingChanges },
+  fixed('never', 'Never played', 'i-lucide-circle-dashed', true, (r) => r.triage && r.bucket === 'never'),
+  fixed('almost', 'Almost 100%', 'i-lucide-medal', true, isAlmostPerfect),
+  fixed('all', 'All apps', 'i-lucide-layers', true, () => true),
+  fixed('keep', 'Keep', 'i-lucide-heart', false, (r) => r.mark === 'keep'),
+  fixed('junk', 'Junk', 'i-lucide-ghost', false, (r) => r.mark === 'junk'),
+  fixed('undecided', 'Not decided yet', 'i-lucide-circle-help', false, (r) => r.triage && r.mark === null),
+  fixed('perfect', '100% achievements', 'i-lucide-award', false, (r) => r.achievements?.perfect === true),
+  fixed('other-apps', 'Playtests, tools and more', 'i-lucide-wrench', false, (r) => !r.triage && r.inLibrary),
+  fixed('shared', 'Family shared', 'i-lucide-users', false, (r) => r.shared),
+  fixed('hidden', 'Hidden in Steam', 'i-lucide-eye-off', false, (r) => r.hidden),
+  fixed('not-in-library', 'Not in Steam library', 'i-lucide-circle-off', false, (r) => !r.inLibrary),
+  fixed('pending', 'With pending changes', 'i-lucide-clock', false, hasPendingChanges),
 ]
 
 export type BucketFilter = PlaytimeBucket | 'all'
@@ -67,8 +57,6 @@ export const MARK_ITEMS = [
   { label: 'Unmarked', value: 'unmarked' },
   { label: 'Keep', value: 'keep' },
   { label: 'Junk', value: 'junk' },
-  { label: 'Play next', value: 'play-next' },
-  { label: 'Completed', value: 'completed' },
 ] satisfies { label: string; value: MarkFilter }[]
 
 export const ACHIEVEMENT_ITEMS = [
@@ -123,7 +111,13 @@ function filtersMatch(row: Row): boolean {
 const labelOf = <T extends string>(items: readonly { label: string; value: T }[], value: T) => items.find((i) => i.value === value)?.label ?? value
 
 export function useLibraryViews() {
-  const view = computed(() => VIEWS.find((v) => v.id === viewId.value) ?? TRIAGE)
+  const { usable } = useStatusGroup()
+  /** The fixed views, then one per usable status. */
+  const allViews = computed<View[]>(() => [
+    ...VIEWS,
+    ...usable.value.map((s) => ({ id: `status:${s.key}`, label: s.name, icon: 'i-lucide-circle-dot', main: false, status: s.key, test: (r: Row) => r.statuses.includes(s.key) })),
+  ])
+  const view = computed(() => allViews.value.find((v) => v.id === viewId.value) ?? TRIAGE)
 
   /** The active filters as removable chips. */
   const chips = computed(() => [
@@ -148,6 +142,7 @@ export function useLibraryViews() {
 
   return {
     viewId,
+    allViews,
     view,
     bucket,
     mark,
@@ -159,6 +154,6 @@ export function useLibraryViews() {
     /** Rows of the active view that pass the filters. */
     apply: (rows: readonly Row[]) => rows.filter((r) => view.value.test(r) && filtersMatch(r)),
     /** How many rows each view has, before filters. */
-    countViews: (rows: readonly Row[]) => new Map(VIEWS.map((v) => [v.id, rows.filter(v.test).length])),
+    countViews: (rows: readonly Row[]) => new Map(allViews.value.map((v) => [v.id, rows.filter(v.test).length])),
   }
 }
