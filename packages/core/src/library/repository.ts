@@ -240,6 +240,7 @@ function reviveClientApp(raw: Record<string, unknown>): ClientApp | null {
     lastPlayedAt: numberOrNull(raw['lastPlayedAt']),
     purchasedAt: numberOrNull(raw['purchasedAt']),
     reviewPercent: numberOrNull(raw['reviewPercent']),
+    metacriticScore: numberOrNull(raw['metacriticScore']),
     sizeOnDisk: numberOrNull(raw['sizeOnDisk']),
     ownerAccountId: numberOrNull(raw['ownerAccountId']),
   }

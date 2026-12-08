@@ -82,6 +82,8 @@ export interface SteamInfo {
   readonly parentAppId: number | null
   readonly purchasedAt: Date | null
   readonly reviewPercent: number | null
+  /** Critic score from Metacritic as the Steam client lists it; null for most smaller games. */
+  readonly metacriticScore: number | null
   /** Not listed by the Web API: known only from the Steam client (tools, servers, free licenses, shared games). */
   readonly clientOnly: boolean
   /** Owner's account ID when the game is borrowed through Family Sharing; null for the user's own (Steam leaves the owner unset for those). */
@@ -382,6 +384,7 @@ function steamInfoLookup(
       parentAppId: app.parentAppId,
       purchasedAt: app.purchasedAt === null ? null : new Date(app.purchasedAt * 1000),
       reviewPercent: app.reviewPercent,
+      metacriticScore: app.metacriticScore,
       clientOnly,
       sharedBy: app.ownerAccountId !== null && app.ownerAccountId !== ownAccountId ? app.ownerAccountId : null,
     }

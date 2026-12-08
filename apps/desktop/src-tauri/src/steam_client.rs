@@ -60,6 +60,7 @@ pub struct ClientApp {
     last_played_at: Option<u64>,
     purchased_at: Option<u64>,
     review_percent: Option<u32>,
+    metacritic_score: Option<u32>,
     size_on_disk: Option<u64>,
     owner_account_id: Option<u32>,
 }
@@ -126,8 +127,9 @@ pub fn read_state_js(extra: &[u32]) -> String {
     appId: a.appid, name: String(a.display_name ?? ''), appType: num(a.app_type) ?? 0,
     parentAppId: num(a.optional_parent_app_id), inLibrary,
     playtimeMinutes: num(a.minutes_playtime_forever) ?? 0, lastPlayedAt: num(a.rt_last_time_played),
-    purchasedAt: num(a.rt_purchased_time), reviewPercent: num(a.review_percentage_with_bombs),
-    sizeOnDisk: num(a.size_on_disk), ownerAccountId: num(a.owner_account_id),
+    purchasedAt: num(a.rt_purchased_time),
+    reviewPercent: num(a.review_percentage_without_bombs) ?? num(a.review_percentage_with_bombs),
+    metacriticScore: num(a.metacritic_score), sizeOnDisk: num(a.size_on_disk), ownerAccountId: num(a.owner_account_id),
   }});
   const listed = appStore.allApps;
   const seen = new Set(listed.map((a) => a.appid));
@@ -514,10 +516,11 @@ mod tests {
             "collections": [],
             "apps": [{ "appId": 2708401921u32, "name": "Soulframe", "appType": 1073741824, "parentAppId": null,
                        "inLibrary": true, "playtimeMinutes": 0, "lastPlayedAt": null, "purchasedAt": 1600000000,
-                       "reviewPercent": null, "sizeOnDisk": null, "ownerAccountId": null }],
+                       "reviewPercent": null, "metacriticScore": 82, "sizeOnDisk": null, "ownerAccountId": null }],
         }))
         .unwrap();
         assert_eq!(state.apps[0].app_id, 2_708_401_921);
+        assert_eq!(state.apps[0].metacritic_score, Some(82));
     }
 
     #[test]

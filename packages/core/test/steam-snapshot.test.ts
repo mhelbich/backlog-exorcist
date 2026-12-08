@@ -30,6 +30,7 @@ function app(partial: Partial<ClientApp> & Pick<ClientApp, 'appId' | 'name'>): C
     lastPlayedAt: null,
     purchasedAt: null,
     reviewPercent: null,
+    metacriticScore: null,
     sizeOnDisk: null,
     ownerAccountId: null,
     ...partial,
@@ -86,7 +87,7 @@ describe('reading from Steam', () => {
     await library.refresh()
 
     bridge.apps = [
-      app({ appId: WARFRAME, name: 'Warframe', purchasedAt: 1_600_000_000, reviewPercent: 88 }),
+      app({ appId: WARFRAME, name: 'Warframe', purchasedAt: 1_600_000_000, reviewPercent: 88, metacriticScore: 71 }),
       app({ appId: ORI, name: 'Ori and the Will of the Wisps' }),
       app({ appId: PORTAL, name: 'Portal' }),
       app({ appId: SERVER, name: '7 Days to Die Dedicated Server', appType: APP_TYPE.tool, parentAppId: 251570 }),
@@ -121,6 +122,7 @@ describe('reading from Steam', () => {
       parentAppId: null,
       purchasedAt: new Date(1_600_000_000 * 1000),
       reviewPercent: 88,
+      metacriticScore: 71,
       clientOnly: false,
       sharedBy: null,
     })

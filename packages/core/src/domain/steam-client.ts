@@ -29,8 +29,10 @@ export interface ClientApp {
   readonly lastPlayedAt: number | null
   /** Unix seconds; null when unknown. */
   readonly purchasedAt: number | null
-  /** Steam review percentage; null when the app has no reviews. */
+  /** Steam review percentage without review bombs; null when the app has no reviews. */
   readonly reviewPercent: number | null
+  /** Metacritic critic score, 0 to 100; null when Steam lists none. */
+  readonly metacriticScore: number | null
   /** Bytes; null when the app isn't installed. */
   readonly sizeOnDisk: number | null
   /** Account ID of the owner. Differs from the user's own for games borrowed through Family Sharing. */

@@ -174,7 +174,7 @@ describe('enrich', () => {
     storage = new MemoryStorage()
     const bridge = new FakeSteamClientBridge()
     bridge.apps = [
-      { appId: 1942280, name: 'Brotato', appType: APP_TYPE.game, parentAppId: null, inLibrary: true, playtimeMinutes: 0, lastPlayedAt: null, purchasedAt: null, reviewPercent: null, sizeOnDisk: null, ownerAccountId: 5 },
+      { appId: 1942280, name: 'Brotato', appType: APP_TYPE.game, parentAppId: null, inLibrary: true, playtimeMinutes: 0, lastPlayedAt: null, purchasedAt: null, reviewPercent: null, metacriticScore: null, sizeOnDisk: null, ownerAccountId: 5 },
     ]
     library = createLibraryService({ api: createSteamWebApi({ http, apiKey: () => Promise.resolve(TEST_KEY) }), storage, clock, bridge })
     await library.connectProfile(TEST_STEAM_ID)

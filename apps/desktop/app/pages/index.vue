@@ -33,6 +33,8 @@ interface Row {
   /** Store tags, the most voted first; empty until store data was fetched. */
   tags: readonly string[]
   review: StoreReview | null
+  /** From the Steam client; null until Steam was read, or when it lists no score. */
+  metacritic: number | null
 }
 
 const UButton = resolveComponent('UButton')
@@ -147,6 +149,7 @@ const rows = computed<Row[]>(() =>
         pendingRemove: pending?.remove ?? [],
         tags: e.store?.tags ?? [],
         review: e.store?.review ?? null,
+        metacritic: e.steam?.metacriticScore ?? null,
       }
     })
     .filter((row) => shown(row) && inCollection(row) && hasTags(row)),
@@ -431,6 +434,13 @@ function reviewCell(review: StoreReview | null) {
 }
 const compactNumber = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 })
 
+/** Critic score in Metacritic's bands: 75 and up favorable, 50 to 74 mixed, below 50 unfavorable. */
+function metacriticCell(score: number | null) {
+  if (score === null) return h('span', { class: 'text-muted' }, '—')
+  const color = score >= 75 ? 'text-success' : score >= 50 ? 'text-warning' : 'text-error'
+  return h('span', { class: `tabular-nums font-medium ${color}`, title: `Metacritic critic score: ${score} of 100` }, String(score))
+}
+
 interface SortableColumn {
   getIsSorted(): false | 'asc' | 'desc'
   toggleSorting(desc?: boolean): void
@@ -502,6 +512,14 @@ const columns: TableColumn<Row>[] = [
     sortUndefined: 'last',
     header: ({ column }) => sortButton(column, 'Reviews'),
     cell: ({ row }) => reviewCell(row.original.review),
+  },
+  {
+    id: 'metacritic',
+    meta: width('w-28'),
+    accessorFn: (row) => row.metacritic ?? undefined,
+    sortUndefined: 'last',
+    header: ({ column }) => sortButton(column, 'Metacritic'),
+    cell: ({ row }) => metacriticCell(row.original.metacritic),
   },
   {
     id: 'steam',

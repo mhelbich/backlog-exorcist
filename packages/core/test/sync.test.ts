@@ -54,6 +54,7 @@ function app(appId: number, name: string): ClientApp {
     lastPlayedAt: null,
     purchasedAt: null,
     reviewPercent: null,
+    metacriticScore: null,
     sizeOnDisk: null,
     ownerAccountId: null,
   }
