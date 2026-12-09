@@ -17,8 +17,27 @@
   color-scheme: dark;
 }
 
-/* Thin, theme-colored scrollbars without arrow buttons (standard properties, Chromium/WebView2 121+). */
-* {
-  scrollbar-width: thin;
-  scrollbar-color: var(--ui-border-accented) transparent;
+/* Thin, rounded, theme-colored scrollbars without a track or arrow buttons. These are the -webkit-
+   pseudo-elements (WebView2 and WebKitGTK both read them); the standard scrollbar-width/-color can't
+   round the thumb, and Chromium ignores these rules while those are set, so they're left out. */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  /* The transparent border keeps the thumb slim inside the 10 px, with room around it. */
+  border: 3px solid transparent;
+  border-radius: 9999px;
+  background-clip: content-box;
+  background-color: var(--ui-border-accented);
+}
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--ui-text-dimmed);
+}
+::-webkit-scrollbar-button {
+  display: none;
 }

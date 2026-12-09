@@ -17,6 +17,14 @@ export default defineAppConfig({
         td: 'py-2',
       },
     },
+    // Overlays dim and blur what's behind them, so the panel or dialog stands apart from the busy
+    // library table (Nuxt UI's default is a light, unblurred bg-elevated/75).
+    slideover: {
+      slots: { overlay: 'bg-black/50 backdrop-blur-sm dark:bg-black/60' },
+    },
+    modal: {
+      slots: { overlay: 'bg-black/50 backdrop-blur-sm dark:bg-black/60' },
+    },
     // The library's filter panel: several small groups side by side.
     checkboxGroup: {
       defaultVariants: { size: 'sm' },
