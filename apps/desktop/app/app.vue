@@ -30,8 +30,11 @@ const links = computed(() => [
         :ui="{ footer: 'flex-col items-stretch gap-3 border-t border-default py-3' }"
       >
         <template #header="{ collapsed }">
-          <UIcon name="i-lucide-ghost" class="size-5 shrink-0 text-primary" />
-          <span v-if="!collapsed" class="truncate font-semibold tracking-tight">Backlog Exorcist</span>
+          <!-- Centered when collapsed, so the logo lines up with the navigation icons below it. -->
+          <div class="flex w-full min-w-0 items-center gap-1.5" :class="collapsed ? 'justify-center' : ''">
+            <UIcon name="i-lucide-ghost" class="size-5 shrink-0 text-primary" />
+            <span v-if="!collapsed" class="truncate font-semibold tracking-tight">Backlog Exorcist</span>
+          </div>
         </template>
 
         <template #default="{ collapsed }">
