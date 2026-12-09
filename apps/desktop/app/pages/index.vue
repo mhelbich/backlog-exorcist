@@ -327,11 +327,39 @@ const detail = reactive({ open: false, appId: null as number | null, tab: 'overv
 function openDetail(row: Row, tab: 'overview' | 'achievements' = 'overview') {
   Object.assign(detail, { open: true, appId: row.appId, tab })
 }
-const detailRow = computed(() => allRows.value.find((r) => r.appId === detail.appId) ?? null)
-const detailEntry = computed(() => view.value?.entries.find((e) => e.game.appId === detail.appId) ?? null)
+const rowById = (appId: number) => allRows.value.find((r) => r.appId === appId)
+
+// ---- card triage: the details panel, one game after another ---------------
+const triage = useTriage(rowById)
+/** The shown games without a mark, most likely junk first; fixed when triage starts. */
+const triageCandidates = computed(() => shownRows.value.filter((r) => r.mark === null))
+function startTriage() {
+  triage.start([...triageCandidates.value].sort((a, b) => (b.junk?.score ?? -1) - (a.junk?.score ?? -1)).map((r) => r.appId))
+}
+// Each game starts on its overview.
+watch(triage.current, () => (detail.tab = 'overview'))
+
+/** The panel shows triage's game while it runs, its summary when it ended, else the opened game. */
+const panelAppId = computed(() => (triage.state.value === 'off' ? detail.appId : triage.current.value))
+const panelOpen = computed({
+  get: () => triage.state.value !== 'off' || detail.open,
+  set: (value: boolean) => {
+    if (value) return
+    // Closing during triage ends it first, so the summary shows; closing that leaves triage.
+    if (triage.state.value === 'running') triage.end()
+    else if (triage.state.value === 'summary') triage.close()
+    else detail.open = false
+  },
+})
+const detailRow = computed(() => (panelAppId.value === null ? null : (rowById(panelAppId.value) ?? null)))
+const detailEntry = computed(() => view.value?.entries.find((e) => e.game.appId === panelAppId.value) ?? null)
 const detailSteamMenu = computed(() => (detailRow.value ? steamItems({ rows: [detailRow.value], fromSelection: false }) : []))
-const detailMark = (value: Mark | null) => detailRow.value && markFor({ rows: [detailRow.value], fromSelection: false }, value)
 const detailStatusMenu = computed(() => (detailRow.value ? statusItems({ rows: [detailRow.value], fromSelection: false }) : []))
+/** In triage, the panel's Keep and Junk count as the decision and move on. */
+function detailMark(value: Mark | null) {
+  if (triage.state.value === 'running') triage.decide(value)
+  else if (detailRow.value) void markFor({ rows: [detailRow.value], fromSelection: false }, value)
+}
 const detailOpenInSteam = () => detailRow.value && openGame(detailRow.value)
 
 const newCollection = reactive({ open: false, name: '', target: { rows: [], fromSelection: false } as Target })
@@ -597,7 +625,7 @@ const columns: TableColumn<Row>[] = [
   },
   {
     id: 'cover',
-    meta: width('obtained'),
+    meta: width('cover'),
     header: '',
     cell: ({ row }) =>
       h('button', { type: 'button', class: 'block rounded transition hover:opacity-80 focus-visible:ring-2 focus-visible:ring-primary focus:outline-none', 'aria-label': `Details of ${row.original.name}`, onClick: detailClick(row.original) }, [
@@ -618,7 +646,7 @@ const columns: TableColumn<Row>[] = [
   },
   {
     id: 'score',
-    meta: width('lastPlayedAt'),
+    meta: width('score'),
     accessorFn: (row) => row.review?.percent,
     sortUndefined: 'last',
     header: ({ column }) => sortButton(column, 'Score'),
@@ -626,7 +654,7 @@ const columns: TableColumn<Row>[] = [
   },
   {
     id: 'status',
-    meta: width('score'),
+    meta: width('status'),
     // In group order; games without a status last.
     accessorFn: (row) => {
       const first = row.statuses[0]
@@ -653,7 +681,7 @@ const columns: TableColumn<Row>[] = [
   },
   {
     id: 'obtained',
-    meta: width('cover'),
+    meta: width('obtained'),
     accessorFn: (row) => (row.acquisition === null ? undefined : ACQUISITIONS.indexOf(row.acquisition)),
     sortUndefined: 'last',
     header: ({ column }) => sortButton(column, 'Obtained'),
@@ -668,7 +696,7 @@ const columns: TableColumn<Row>[] = [
   },
   {
     id: 'price',
-    meta: width('playtimeMinutes'),
+    meta: width('price'),
     accessorFn: (row) => row.price?.finalCents,
     sortUndefined: 'last',
     header: ({ column }) => sortButton(column, 'Price'),
@@ -676,13 +704,13 @@ const columns: TableColumn<Row>[] = [
   },
   {
     accessorKey: 'playtimeMinutes',
-    meta: width('price'),
+    meta: width('playtimeMinutes'),
     header: ({ column }) => sortButton(column, 'Playtime'),
     cell: ({ row }) => h('span', { class: 'tabular-nums' }, hours(row.original.playtimeMinutes)),
   },
   {
     accessorKey: 'lastPlayedAt',
-    meta: width('status'),
+    meta: width('lastPlayedAt'),
     header: ({ column }) => sortButton(column, 'Last played'),
     sortUndefined: 'last',
     cell: ({ row }) => {
@@ -728,6 +756,8 @@ function storedColumns(): Record<string, boolean> {
   }
 }
 const columnVisibility = ref<Record<string, boolean>>({ ...storedColumns(), junk: false })
+/** The visible columns' widths plus Name's minimum: narrower than that, the table scrolls sideways. */
+const tableMinRem = computed(() => NAME_MIN + Object.entries(COLUMN_REM).filter(([id]) => columnVisibility.value[id] !== false).reduce((sum, [, rem]) => sum + rem, 0))
 watch(columnVisibility, (value) => localStorage.setItem(COLUMNS_KEY, JSON.stringify(value)), { deep: true })
 const columnItems = computed<DropdownMenuItem[]>(() =>
   Object.entries(COLUMN_LABELS).map(([id, label]) => ({
@@ -756,9 +786,10 @@ const columnItems = computed<DropdownMenuItem[]>(() =>
             </UDropdownMenu>
           </div>
         </template>
-/** The visible columns' widths plus Name's minimum: narrower than that, the table scrolls sideways. */
-const tableMinRem = computed(() => NAME_MIN + Object.entries(COLUMN_REM).filter(([id]) => columnVisibility.value[id] !== false).reduce((sum, [, rem]) => sum + rem, 0))
         <template #right>
+          <UTooltip :text="`The ${triageCandidates.length.toLocaleString()} shown games without a mark, one at a time, most likely junk first`">
+            <UButton icon="i-lucide-gallery-horizontal-end" color="primary" variant="soft" :disabled="!view || triageCandidates.length === 0" @click="startTriage">Triage</UButton>
+          </UTooltip>
           <UTooltip text="Owned games and playtime from the Steam Web API, then hidden status and collections from the Steam client when it runs in debug mode. Changes nothing in Steam.">
             <UButton icon="i-lucide-refresh-cw" color="neutral" variant="ghost" :loading="syncing" :disabled="!inDesktopApp || syncing" @click="syncNow">Sync</UButton>
           </UTooltip>
@@ -937,16 +968,55 @@ const tableMinRem = computed(() => NAME_MIN + Object.entries(COLUMN_REM).filter(
         </template>
       </UModal>
 
+      <!-- The details, and triage in the same panel: locked while it runs (Esc ends it), with progress and keys. -->
       <GameSlideover
-        v-model:open="detail.open"
+        v-model:open="panelOpen"
         v-model:tab="detail.tab"
         :entry="detailEntry"
         :row="detailRow"
         :steam-menu="detailSteamMenu"
         :status-menu="detailStatusMenu"
+        :locked="triage.state.value === 'running'"
         @mark="detailMark"
         @open-in-steam="detailOpenInSteam"
-      />
+      >
+        <template v-if="triage.state.value !== 'off'" #top>
+          <div class="flex items-center gap-3 border-b border-default px-4 py-2.5">
+            <UIcon name="i-lucide-gallery-horizontal-end" class="size-4 shrink-0 text-primary" />
+            <UProgress :model-value="triage.position.value" :max="Math.max(triage.deck.value.length, 1)" size="sm" class="flex-1" />
+            <span class="whitespace-nowrap text-xs tabular-nums text-muted">
+              {{ Math.min(triage.position.value + 1, triage.deck.value.length) }} / {{ triage.deck.value.length }} ·
+              {{ triage.counts.value.junk }} junk · {{ triage.counts.value.keep }} keep
+            </span>
+            <UButton v-if="triage.state.value === 'running'" size="xs" color="neutral" variant="ghost" @click="triage.end()">End triage <UKbd value="escape" /></UButton>
+          </div>
+        </template>
+        <template v-if="triage.state.value === 'summary'" #empty>
+          <!-- Triage ended: what happened, and the way back in. -->
+          <div class="flex flex-1 flex-col items-center justify-center gap-4 p-8 text-center">
+            <UIcon :name="triage.done.value ? 'i-lucide-party-popper' : 'i-lucide-pause'" class="size-10 text-primary" />
+            <p class="text-lg font-semibold">{{ triage.done.value ? 'That was the last one.' : 'Triage paused.' }}</p>
+            <p class="text-sm text-muted">
+              {{ triage.counts.value.junk }} marked junk, {{ triage.counts.value.keep }} kept, {{ triage.counts.value.skipped }} skipped.
+              Marks stay in the app; hiding junk in Steam goes through the automations and the Steam page.
+            </p>
+            <div class="flex flex-wrap justify-center gap-2">
+              <UButton v-if="!triage.done.value" icon="i-lucide-play" @click="triage.resume()">Continue</UButton>
+              <UButton color="neutral" variant="outline" icon="i-lucide-undo-2" :disabled="!triage.canUndo.value" @click="triage.undo()">Undo the last one</UButton>
+              <UButton color="neutral" variant="ghost" @click="triage.close()">Back to the library</UButton>
+            </div>
+          </div>
+        </template>
+        <template v-if="triage.state.value === 'running'" #bottom>
+          <TriageBar
+            :can-undo="triage.canUndo.value"
+            @decide="triage.decide"
+            @undo="triage.undo()"
+            @end="triage.end()"
+            @open-in-steam="detailOpenInSteam"
+          />
+        </template>
+      </GameSlideover>
     </template>
   </UDashboardPanel>
 </template>
