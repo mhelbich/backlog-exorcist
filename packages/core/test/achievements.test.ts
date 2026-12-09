@@ -208,6 +208,7 @@ describe('syncing achievements', () => {
   let privateApp: number
   let nothingUnlocked: number
   let warframeHash: number
+  let oriSchema: boolean
   const clock: Clock = { now: () => now }
 
   beforeEach(async () => {
@@ -216,6 +217,7 @@ describe('syncing achievements', () => {
     privateApp = 0
     nothingUnlocked = 0
     warframeHash = 1111
+    oriSchema = false
     http = new FakeHttpClient().on((url) => {
       const appId = Number(url.searchParams.get('appid'))
       switch (url.pathname) {
@@ -233,7 +235,7 @@ describe('syncing achievements', () => {
           return { status: 200, body: noAchievementsResponse }
         case '/IPlayerService/GetGameAchievements/v1/':
           if (appId === WARFRAME) return { status: 200, body: { response: { ...warframeSchemaResponse.response, schema_hash: warframeHash } } }
-          if (appId === PORTAL) return { status: 200, body: portalSchemaResponse }
+          if (appId === PORTAL || (appId === ORI && oriSchema)) return { status: 200, body: portalSchemaResponse }
           return { status: 200, body: noAchievementsResponse }
         case '/ISteamUserStats/GetPlayerAchievements/v1/':
           if (appId === privateApp) return { status: 403, body: privateGameResponse }
@@ -340,5 +342,20 @@ describe('syncing achievements', () => {
     expect((await library.getAchievements(PORTAL))?.groups?.map((g) => g.name)).toEqual(['Base game'])
     await expect(library.getAchievements(999999)).resolves.toMatchObject({ summary: null })
     await expect(library.getAchievements(123)).resolves.toBeNull()
+  })
+
+  it('lists an unplayed game from its schema, all locked, looked up once per session and not stored', async () => {
+    await library.syncAchievements()
+    oriSchema = true
+    http.requests.length = 0
+    const detail = await library.getAchievements(ORI)
+    expect(detail?.unplayed).toBe(true)
+    const all = detail?.groups?.flatMap((g) => g.achievements) ?? []
+    expect(all.length).toBeGreaterThan(0)
+    expect(all.every((a) => a.unlockedAt === null)).toBe(true)
+    await library.getAchievements(ORI)
+    expect(paths()).toEqual(['GetGameAchievements 1057090'])
+    // The background sync still leaves unplayed games alone.
+    expect(await entryOf(ORI)).toMatchObject({ total: 5, unlocked: 0 })
   })
 })

@@ -27,10 +27,21 @@ const dateFormat = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 
       This game is marked as private in Steam, and Steam doesn't share the achievements of private games, not even with
       your own API key.
     </p>
+    <p v-else-if="data.groups === null && data.unplayed" class="text-sm text-muted">
+      You haven't played this yet, and Steam didn't return its list of achievements. Games that left the store sometimes
+      lose it.
+    </p>
     <p v-else-if="data.groups === null" class="text-sm text-muted">
-      Not fetched yet: games you haven't played need no list, the others follow in the background.
+      The list isn't loaded yet. It follows in the background, after the app has seen that you played the game.
     </p>
     <div v-else class="flex flex-col gap-6">
+      <UAlert
+        v-if="data.unplayed"
+        color="neutral"
+        variant="subtle"
+        icon="i-lucide-circle-dashed"
+        description="You haven't played this yet, so everything is still locked. The list comes from Steam and isn't stored."
+      />
       <!-- Overview: counted progress, one bar segment per counted set, and a legend in the same colors. -->
       <div v-if="detailSummary" class="flex flex-col gap-3">
         <div class="flex items-center gap-3">
