@@ -43,6 +43,7 @@ import {
   isStale,
   namesNeeded,
   type StoreNames,
+  type StoreMedia,
   type StorePrice,
   type StoreRecord,
   type StoreReview,
@@ -263,6 +264,8 @@ export interface LibraryServiceDeps {
 
 export function createLibraryService({ api, storage, clock = systemClock, bridge }: LibraryServiceDeps) {
   const repo = new LibraryRepository(storage)
+  /** Store media per game for this session: they're only looked at, so they aren't stored. */
+  const media = new Map<number, Promise<StoreMedia | null>>()
 
   /**
    * Look up current image URLs for these apps and merge them into the stored ones. Returns how many
@@ -501,6 +504,21 @@ export function createLibraryService({ api, storage, clock = systemClock, bridge
         fetchedAt: record.fetchedAt,
         groups: record.achievements === null ? null : achievementGroups(record.achievements, record.sets, multiplayer),
       }
+    },
+
+    /**
+     * Screenshots and trailer previews for a game's details, from the store, once per session.
+     * Cosmetic: a failed lookup gives null and is tried again next time.
+     */
+    getMedia(appId: number): Promise<StoreMedia | null> {
+      const known = media.get(appId)
+      if (known) return known
+      const lookup = api.getStoreMedia(appId).catch(() => {
+        media.delete(appId)
+        return null
+      })
+      media.set(appId, lookup)
+      return lookup
     },
 
     /**
