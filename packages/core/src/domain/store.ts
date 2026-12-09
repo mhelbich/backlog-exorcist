@@ -74,6 +74,17 @@ export interface StoreDetails {
   readonly regionBlocked?: boolean
 }
 
+/** Screenshots and short trailer previews from the store, to see what a game looks like. */
+export interface StoreMedia {
+  /** In the store's order. */
+  readonly screenshots: readonly { readonly thumb: string; readonly full: string }[]
+  /**
+   * Microtrailers: short silent previews a video element plays as is. The full trailers are only
+   * DASH or HLS streams, which the webview can't play without a player library.
+   */
+  readonly trailers: readonly { readonly name: string; readonly poster: string | null; readonly webm: string | null; readonly mp4: string | null }[]
+}
+
 /** What the store said about an app and when. `details` is null when the store doesn't know the app (delisted, test builds). */
 export interface StoreRecord {
   readonly fetchedAt: Date

@@ -1,6 +1,6 @@
 import { isSteamId64, type GameImageUrls, type OwnedGame } from '../domain/game.ts'
 import type { AchievementSchema, PlayerAchievement, SchemaAchievement, UserAchievements } from '../domain/achievements.ts'
-import { DEFAULT_STORE_COUNTRY, isCountryCode, STORE_TAG_COUNT, type StoreCategory, type StoreDetails, type StorePrice, type StoreReview, type StoreTag } from '../domain/store.ts'
+import { DEFAULT_STORE_COUNTRY, isCountryCode, STORE_TAG_COUNT, type StoreCategory, type StoreDetails, type StoreMedia, type StorePrice, type StoreReview, type StoreTag } from '../domain/store.ts'
 import type { HttpClient, HttpResponse, SteamWebApi } from '../ports.ts'
 
 export type SteamApiErrorKind =
@@ -32,6 +32,8 @@ export class SteamApiError extends Error {
 
 const BASE = 'https://api.steampowered.com'
 const STORE_ASSETS = 'https://shared.akamai.steamstatic.com/store_item_assets/'
+/** Trailer videos live on their own CDN; the webview CSP allows it as a media source. */
+const TRAILER_VIDEOS = 'https://video.akamai.steamstatic.com/store_trailers/'
 /** App IDs per IStoreBrowseService/GetItems request; keeps the URL well under common length limits. */
 export const STORE_ITEMS_BATCH = 50
 
@@ -138,6 +140,18 @@ export function createSteamWebApi({ http, apiKey, baseUrl = BASE }: SteamWebApiO
       return details
     },
 
+
+    async getStoreMedia(appId) {
+      // US: a game blocked in the store country still has its pictures there.
+      const body = await call('/IStoreBrowseService/GetItems/v1/', {
+        input_json: JSON.stringify({
+          ids: [{ appid: appId }],
+          context: { language: 'english', country_code: DEFAULT_STORE_COUNTRY },
+          data_request: { include_screenshots: true, include_trailers: true },
+        }),
+      })
+      return parseStoreMedia(body)
+    },
     async getStoreNames() {
       const [tagList, categoryList] = await Promise.all([
         call('/IStoreService/GetTagList/v1/', { language: 'english' }),
@@ -515,4 +529,44 @@ function numberOr(value: unknown, fallback: number): number {
 
 function invalid(endpoint: string, detail: string): SteamApiError {
   return new SteamApiError('invalid-response', `Unexpected ${endpoint} response: ${detail}.`)
+}
+
+const SCREENSHOT = /^steam\/apps\/\d+\/[\w.-]+\.jpg(\?t=\d+)?$/
+const MICROTRAILER = /^\d+\/\d+\/[0-9a-f]+\/\d+\/microtrailer\.(webm|mp4)$/
+const TRAILER_POSTER = /^[\w/-]+\.jpg$/
+
+/**
+ * Exported for tests. GetItems with `include_screenshots` and `include_trailers`: screenshots are
+ * paths under the store assets (`steam/apps/<id>/….jpg?t=…`, with a `.600x338` variant for
+ * thumbnails); a trailer's microtrailer files are paths on the trailer CDN, its poster
+ * (`screenshot_medium`) goes into `trailer_url_format`. Paths that don't look like that are left out.
+ */
+export function parseStoreMedia(body: unknown): StoreMedia | null {
+  const item = arrayOf(field(field(body, 'response'), 'store_items'))[0]
+  if (field(item, 'success') !== 1) return null
+  const screenshots = arrayOf(field(field(item, 'screenshots'), 'all_ages_screenshots'))
+    .map((s) => ({ name: field(s, 'filename'), ordinal: numberOr(field(s, 'ordinal'), 0) }))
+    .filter((s): s is { name: string; ordinal: number } => typeof s.name === 'string' && SCREENSHOT.test(s.name))
+    .sort((a, b) => a.ordinal - b.ordinal)
+    .map(({ name }) => ({ full: STORE_ASSETS + name, thumb: STORE_ASSETS + name.replace(/\.jpg(\?|$)/, '.600x338.jpg$1') }))
+  const trailers = arrayOf(field(field(item, 'trailers'), 'highlights')).map((t) => {
+    const files = arrayOf(field(t, 'microtrailer')).map((m) => field(m, 'filename')).filter((f): f is string => typeof f === 'string' && MICROTRAILER.test(f))
+    const video = (ext: string) => {
+      const file = files.find((f) => f.endsWith(`.${ext}`))
+      return file === undefined ? null : TRAILER_VIDEOS + file
+    }
+    const format = field(t, 'trailer_url_format')
+    const poster = field(t, 'screenshot_medium')
+    const name = field(t, 'trailer_name')
+    return {
+      name: typeof name === 'string' ? name : '',
+      poster:
+        typeof format === 'string' && format.startsWith('steam/apps/${FILENAME}') && typeof poster === 'string' && TRAILER_POSTER.test(poster)
+          ? STORE_ASSETS + format.replace('${FILENAME}', poster)
+          : null,
+      webm: video('webm'),
+      mp4: video('mp4'),
+    }
+  })
+  return { screenshots, trailers: trailers.filter((t) => t.webm !== null || t.mp4 !== null) }
 }

@@ -25,6 +25,7 @@
         "default-src": "'self'",
         "connect-src": "ipc: http://ipc.localhost",
         "img-src": "'self' data: https://cdn.cloudflare.steamstatic.com https://shared.cloudflare.steamstatic.com https://shared.akamai.steamstatic.com https://media.steampowered.com",
+        "media-src": "https://video.akamai.steamstatic.com",
         "style-src": "'self' 'unsafe-inline'",
         "script-src": "'self'"
       }

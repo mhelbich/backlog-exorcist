@@ -10,6 +10,7 @@ import {
   namesNeeded,
   parseStoreCategories,
   parseRegionBlocked,
+  parseStoreMedia,
   parseStoreDetails,
   parseTagList,
   STORE_ITEMS_BATCH,
@@ -397,5 +398,63 @@ describe('region-blocked apps', () => {
     const fetchedAt = new Date('2026-12-07T00:00:00Z')
     expect(isStale({ fetchedAt, details: null }, now)).toBe(true)
     expect(isStale({ fetchedAt, details: null, regionChecked: true }, now)).toBe(false)
+  })
+})
+
+describe('parseStoreMedia', () => {
+  // Shapes recorded on 2026-12-09 (Brotato and Max Payne); hashes shortened.
+  const body = (item: object) => ({ response: { store_items: [{ id: 1942280, success: 1, appid: 1942280, ...item }] } })
+  const ASSETS = 'https://shared.akamai.steamstatic.com/store_item_assets/'
+
+  it('builds screenshot and thumbnail URLs in the store order', () => {
+    const media = parseStoreMedia(
+      body({
+        screenshots: {
+          all_ages_screenshots: [
+            { filename: 'steam/apps/12140/0000003257.jpg?t=1737136163', ordinal: 2 },
+            { filename: 'steam/apps/1942280/ss_79be0eea.jpg?t=1796270201', ordinal: 1 },
+            { filename: '../evil.jpg', ordinal: 3 },
+          ],
+        },
+      }),
+    )
+    expect(media?.screenshots).toEqual([
+      { full: `${ASSETS}steam/apps/1942280/ss_79be0eea.jpg?t=1796270201`, thumb: `${ASSETS}steam/apps/1942280/ss_79be0eea.600x338.jpg?t=1796270201` },
+      { full: `${ASSETS}steam/apps/12140/0000003257.jpg?t=1737136163`, thumb: `${ASSETS}steam/apps/12140/0000003257.600x338.jpg?t=1737136163` },
+    ])
+  })
+
+  it('takes microtrailers from the trailer CDN and the poster from the store assets', () => {
+    const media = parseStoreMedia(
+      body({
+        trailers: {
+          highlights: [
+            {
+              trailer_name: 'Full Release Trailer',
+              trailer_url_format: 'steam/apps/${FILENAME}?t=1729849696',
+              microtrailer: [
+                { filename: '1942280/776977/3c3b7251/1750742089/microtrailer.webm', type: 'video/webm' },
+                { filename: '1942280/776977/3c3b7251/1750742089/microtrailer.mp4', type: 'video/mp4' },
+              ],
+              adaptive_trailers: [{ cdn_path: '1942280/776977/3c3b7251/1750742089/hls_264_master.m3u8', encoding: 'hls_h264' }],
+              screenshot_medium: '257068272/b863cc9a/movie_600x337.jpg',
+            },
+            { trailer_name: 'Streams only', adaptive_trailers: [{ cdn_path: 'x/dash_av1.mpd', encoding: 'dash_av1' }] },
+          ],
+        },
+      }),
+    )
+    expect(media?.trailers).toEqual([
+      {
+        name: 'Full Release Trailer',
+        poster: `${ASSETS}steam/apps/257068272/b863cc9a/movie_600x337.jpg?t=1729849696`,
+        webm: 'https://video.akamai.steamstatic.com/store_trailers/1942280/776977/3c3b7251/1750742089/microtrailer.webm',
+        mp4: 'https://video.akamai.steamstatic.com/store_trailers/1942280/776977/3c3b7251/1750742089/microtrailer.mp4',
+      },
+    ])
+  })
+
+  it('is null for apps the store doesn’t know', () => {
+    expect(parseStoreMedia({ response: { store_items: [{ id: 999999, success: 15, appid: 0 }] } })).toBeNull()
   })
 })

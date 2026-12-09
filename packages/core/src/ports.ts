@@ -3,7 +3,7 @@ import type { GameImageUrls, OwnedGame, SteamId64 } from './domain/game.ts'
 import type { ClientAppLogo } from './domain/logo.ts'
 import type { ClientOwnership } from './domain/ownership.ts'
 import type { SteamClientState, SteamClientStatus } from './domain/steam-client.ts'
-import type { StoreCategory, StoreDetails } from './domain/store.ts'
+import type { StoreCategory, StoreDetails, StoreMedia } from './domain/store.ts'
 
 /**
  * Ports: the only way core reaches the outside world.
@@ -45,6 +45,8 @@ export interface SteamWebApi {
   getStoreDetails(appIds: readonly number[], country: string): Promise<Map<number, StoreDetails | null>>
   /** Display names for tag and category IDs. */
   getStoreNames(): Promise<{ tags: Map<number, string>; categories: Map<number, StoreCategory> }>
+  /** Screenshots and trailer previews of one game; null when the store doesn't know it. */
+  getStoreMedia(appId: number): Promise<StoreMedia | null>
   /** How many achievements each game has, batched; games without any map to 0. */
   getAchievementTotals(steamId: SteamId64, appIds: readonly number[]): Promise<Map<number, number>>
   /** A game's achievements and sets with global shares (Player service, ADR 0016); null when it has none. */
