@@ -56,7 +56,9 @@ Decided in [ADR 0012](adr/0012-steam-is-the-source-of-truth-for-organization.md)
 - Achievements, next: skip single achievements so a game counts as done, an automation condition on 100%
 - [x] Junk likelihood ([ADR 0018](adr/0018-explainable-junk-score.md)): a score from weighted signals with a reason each (how it was obtained, the store, reviews, achievement farms, playtime), tuned on the developer's library ([findings](steam-integration.md#junk-score-tuned-2026-12-08)). No column: a filter group, a toolbar button that sorts most likely junk first, and the reasons in the game details. A suggestion only; marked games have none.
 - Junk likelihood, next: check the bands against the first 30 to 50 marks
-- Card triage mode, keyboard-driven: left = junk, right = keep, number keys set the play status (ADR 0017). Same data as the table.
+- [x] Triage: a Triage button in the library goes through the shown games without a mark in the details panel, most likely junk first, so the play status, Steam menu and achievements are right there. Progress on top, keys at the bottom: ← Junk, → Keep, ↓ skip, ↑ undo, O to open in Steam, Esc to end; the panel's Keep and Junk buttons count too. Locked while it runs; a summary at the end can continue or undo. The deck is fixed when it starts; marks are written one after another. A separate full-screen card was tried first and dropped: it showed the same as the details. Number keys for the play status were left out.
+- [x] Details show what a game looks like: the store's trailer previews and screenshots, one large with thumbnails below; when the window has room, the gallery sits beside the panel, over the dimmed library. The panel can be resized from its left edge (remembered; a double click resets it). Scrollbars app-wide are thin, rounded and without a track.
+- Details, maybe: full trailers with sound (DASH/HLS only; needs a player library such as hls.js)
 
 ## Later
 
