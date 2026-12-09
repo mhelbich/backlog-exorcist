@@ -6,7 +6,7 @@ import { fillPercent, setSegments, type SetSegment } from '~/lib/achievement-set
 import { kindLabels } from '~/lib/labels'
 import { toRow, type Row } from '~/lib/library-row'
 import { errorMessage, inDesktopApp, openGameInSteam } from '~/lib/services'
-import { ACHIEVEMENT_ITEMS, ACQUISITION_HINTS, ACQUISITION_LABELS, BUCKET_ITEMS, JUNK_ITEMS, MARK_ITEMS, OBTAINED_ITEMS, STORE_ITEMS } from '~/composables/useLibraryViews'
+import { ACHIEVEMENT_ITEMS, ACQUISITION_HINTS, ACQUISITION_ICONS, ACQUISITION_LABELS, BUCKET_ITEMS, JUNK_ITEMS, MARK_ITEMS, OBTAINED_ITEMS, STORE_ITEMS } from '~/composables/useLibraryViews'
 import { dotClass } from '~/composables/useStatusGroup'
 
 const UButton = resolveComponent('UButton')
@@ -388,7 +388,8 @@ function detailClick(row: Row) {
 
 function nameCell(row: Row) {
   const { name, tags } = row
-  return h('div', { class: 'min-w-0' }, [
+  // overflow-hidden: the status icons don't shrink, so in a narrow cell they'd spill into the next column.
+  return h('div', { class: 'min-w-0 overflow-hidden' }, [
     h('div', { class: 'flex min-w-0 items-center gap-1.5' }, [
       tip(
         name,
@@ -571,14 +572,17 @@ const backlogValue = computed(() => {
 
 /**
  * Fixed column widths: the table is virtualized, and with automatic layout the columns would be
- * sized by whichever rows happen to be rendered, so they would jump while scrolling. Name takes the rest.
+ * sized by whichever rows happen to be rendered, so they would jump while scrolling. Name takes the rest,
+ * but never less than NAME_MIN: a narrow window scrolls sideways instead of squeezing it (in rem).
  */
-const width = (w: string) => ({ class: { th: w } })
+const COLUMN_REM: Record<string, number> = { select: 4, cover: 8, score: 9, status: 9, collections: 12, achievements: 11, obtained: 7, price: 7, playtimeMinutes: 7, lastPlayedAt: 9 }
+const NAME_MIN = 16
+const width = (id: string) => ({ style: { th: { width: `${COLUMN_REM[id] ?? 8}rem` } } })
 
 const columns: TableColumn<Row>[] = [
   {
     id: 'select',
-    meta: width('w-16'),
+    meta: width('select'),
     enableHiding: false,
     header: ({ table: t }) =>
       h('div', { class: 'flex items-center gap-2.5' }, [
@@ -593,7 +597,7 @@ const columns: TableColumn<Row>[] = [
   },
   {
     id: 'cover',
-    meta: width('w-32'),
+    meta: width('obtained'),
     header: '',
     cell: ({ row }) =>
       h('button', { type: 'button', class: 'block rounded transition hover:opacity-80 focus-visible:ring-2 focus-visible:ring-primary focus:outline-none', 'aria-label': `Details of ${row.original.name}`, onClick: detailClick(row.original) }, [
@@ -614,7 +618,7 @@ const columns: TableColumn<Row>[] = [
   },
   {
     id: 'score',
-    meta: width('w-36'),
+    meta: width('lastPlayedAt'),
     accessorFn: (row) => row.review?.percent,
     sortUndefined: 'last',
     header: ({ column }) => sortButton(column, 'Score'),
@@ -622,7 +626,7 @@ const columns: TableColumn<Row>[] = [
   },
   {
     id: 'status',
-    meta: width('w-36'),
+    meta: width('score'),
     // In group order; games without a status last.
     accessorFn: (row) => {
       const first = row.statuses[0]
@@ -634,13 +638,13 @@ const columns: TableColumn<Row>[] = [
   },
   {
     id: 'collections',
-    meta: width('w-48'),
+    meta: width('collections'),
     header: 'Collections',
     cell: ({ row }) => collectionChips(row.original),
   },
   {
     id: 'achievements',
-    meta: width('w-44'),
+    meta: width('achievements'),
     // 100% sorts above 99%, unknown progress and games without achievements last.
     accessorFn: (row) => row.achievements?.percent ?? undefined,
     sortUndefined: 'last',
@@ -649,19 +653,22 @@ const columns: TableColumn<Row>[] = [
   },
   {
     id: 'obtained',
-    meta: width('w-32'),
+    meta: width('cover'),
     accessorFn: (row) => (row.acquisition === null ? undefined : ACQUISITIONS.indexOf(row.acquisition)),
     sortUndefined: 'last',
     header: ({ column }) => sortButton(column, 'Obtained'),
     cell: ({ row }) => {
       const a = row.original.acquisition
       if (a === null) return h('span', { class: 'text-muted' }, '—')
-      return h(UTooltip, { text: ACQUISITION_HINTS[a] }, () => h('span', { class: a === 'paid' ? 'text-sm' : 'text-sm text-muted' }, ACQUISITION_LABELS[a]))
+      // An icon saves the width of the words; the tooltip says what it means. Claimed for free stands out: it's a junk signal.
+      return h(UTooltip, { text: `${ACQUISITION_LABELS[a]}: ${ACQUISITION_HINTS[a]}` }, () =>
+        h(UIcon, { name: ACQUISITION_ICONS[a], 'aria-label': ACQUISITION_LABELS[a], class: `size-4 ${a === 'claimed' ? 'text-warning' : 'text-muted'}` }),
+      )
     },
   },
   {
     id: 'price',
-    meta: width('w-28'),
+    meta: width('playtimeMinutes'),
     accessorFn: (row) => row.price?.finalCents,
     sortUndefined: 'last',
     header: ({ column }) => sortButton(column, 'Price'),
@@ -669,13 +676,13 @@ const columns: TableColumn<Row>[] = [
   },
   {
     accessorKey: 'playtimeMinutes',
-    meta: width('w-28'),
+    meta: width('price'),
     header: ({ column }) => sortButton(column, 'Playtime'),
     cell: ({ row }) => h('span', { class: 'tabular-nums' }, hours(row.original.playtimeMinutes)),
   },
   {
     accessorKey: 'lastPlayedAt',
-    meta: width('w-36'),
+    meta: width('status'),
     header: ({ column }) => sortButton(column, 'Last played'),
     sortUndefined: 'last',
     cell: ({ row }) => {
@@ -749,6 +756,8 @@ const columnItems = computed<DropdownMenuItem[]>(() =>
             </UDropdownMenu>
           </div>
         </template>
+/** The visible columns' widths plus Name's minimum: narrower than that, the table scrolls sideways. */
+const tableMinRem = computed(() => NAME_MIN + Object.entries(COLUMN_REM).filter(([id]) => columnVisibility.value[id] !== false).reduce((sum, [, rem]) => sum + rem, 0))
         <template #right>
           <UTooltip text="Owned games and playtime from the Steam Web API, then hidden status and collections from the Steam client when it runs in debug mode. Changes nothing in Steam.">
             <UButton icon="i-lucide-refresh-cw" color="neutral" variant="ghost" :loading="syncing" :disabled="!inDesktopApp || syncing" @click="syncNow">Sync</UButton>
@@ -867,7 +876,8 @@ const columnItems = computed<DropdownMenuItem[]>(() =>
           :columns="columns"
           :loading="loading"
           :virtualize="{ estimateSize: 62 }"
-          :ui="{ base: 'table-fixed w-full' }"
+          :ui="{ base: 'table-fixed w-full min-w-(--bx-table-min)' }"
+          :style="{ '--bx-table-min': `${tableMinRem}rem` }"
           sticky
           class="min-h-0 flex-1"
           @select="onRowClick"

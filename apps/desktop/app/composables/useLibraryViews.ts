@@ -60,6 +60,14 @@ export const ACQUISITION_LABELS: Record<Acquisition, string> = {
   family: 'Family Sharing',
   other: 'Other',
 }
+/** The Obtained column shows these, with the label and hint as a tooltip. */
+export const ACQUISITION_ICONS: Record<Acquisition, string> = {
+  paid: 'i-lucide-credit-card',
+  claimed: 'i-lucide-gift',
+  'free-to-play': 'i-lucide-gamepad-2',
+  family: 'i-lucide-users',
+  other: 'i-lucide-hourglass',
+}
 export const ACQUISITION_HINTS: Record<Acquisition, string> = {
   paid: 'A paid license: bought in the store, activated with a key or received as a gift. Steam doesn’t tell these apart.',
   claimed: 'A free license for a game that isn’t free to play: a giveaway or a claimed promotion.',
