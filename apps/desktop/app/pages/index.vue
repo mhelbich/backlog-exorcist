@@ -8,6 +8,7 @@ import { toRow, type Row } from '~/lib/library-row'
 import { errorMessage, inDesktopApp, openGameInSteam } from '~/lib/services'
 import { ACHIEVEMENT_ITEMS, ACQUISITION_HINTS, ACQUISITION_ICONS, ACQUISITION_LABELS, BUCKET_ITEMS, JUNK_ITEMS, MARK_ITEMS, OBTAINED_ITEMS, STORE_ITEMS } from '~/composables/useLibraryViews'
 import { dotClass } from '~/composables/useStatusGroup'
+import { useRowWheel, type WheelSegment } from '~/composables/useRowWheel'
 
 const UButton = resolveComponent('UButton')
 const UCheckbox = resolveComponent('UCheckbox')
@@ -244,6 +245,21 @@ function checkState(target: readonly Row[], label: string, test: (row: Row) => b
 
 function steamItems(target: Target): DropdownMenuItem[][] {
   const hidden = checkState(target.rows, 'Hidden in Steam', willBeHidden)
+  return [
+    [
+      { label: hidden.label, type: 'checkbox', checked: hidden.checked, onSelect: () => toggleHidden(target, hidden.checked) },
+      { label: 'Collections', icon: 'i-lucide-folder', children: steamCollectionItems(target) },
+    ],
+  ]
+}
+
+const toggleHidden = (target: Target, hidden: boolean) =>
+  hidden
+    ? queueFor(target, 'Unhide in Steam', (appId) => ({ kind: 'hidden', appId, hidden: false }))
+    : queueFor(target, 'Hide in Steam', (appId) => ({ kind: 'hidden', appId, hidden: true }))
+
+/** The collections the games are or will be in, as checkboxes, plus New collection. */
+function steamCollectionItems(target: Target): DropdownMenuItem[][] {
   // Collections the app can change, plus new ones that are only queued so far; status collections go through the status.
   const names = [...new Set([...writableCollections.value, ...target.rows.flatMap((r) => r.pendingAdd)])]
     .filter((name) => !statusNames.value.has(name))
@@ -261,27 +277,8 @@ function steamItems(target: Target): DropdownMenuItem[][] {
           : addTo(target, name),
     }
   })
-  return [
-    [
-      {
-        label: hidden.label,
-        type: 'checkbox',
-        checked: hidden.checked,
-        onSelect: () =>
-          hidden.checked
-            ? queueFor(target, 'Unhide in Steam', (appId) => ({ kind: 'hidden', appId, hidden: false }))
-            : queueFor(target, 'Hide in Steam', (appId) => ({ kind: 'hidden', appId, hidden: true })),
-      },
-      {
-        label: 'Collections',
-        icon: 'i-lucide-folder',
-        // An empty group still renders as a gap, so it's left out when Steam has no collections (or wasn't read).
-        children: [items, [{ label: 'New collection…', icon: 'i-lucide-plus', onSelect: () => { openNewCollection(target) } }]].filter(
-          (group) => group.length > 0,
-        ),
-      },
-    ],
-  ]
+  // An empty group still renders as a gap, so it's left out when Steam has no collections (or wasn't read).
+  return [items, [{ label: 'New collection…', icon: 'i-lucide-plus', onSelect: () => { openNewCollection(target) } }]].filter((group) => group.length > 0)
 }
 
 const steamMenu = computed(() => steamItems({ rows: selectedRows.value, fromSelection: true }))
@@ -318,9 +315,69 @@ function rowItems(row: Row): DropdownMenuItem[][] {
 }
 
 const contextItems = ref<DropdownMenuItem[][]>([])
+/** Set when the wheel opens the menu with its own items, so the row's handler keeps them. */
+let keepContextItems = false
 function onRowContextmenu(_e: Event, row: TableRowHandle) {
-  contextItems.value = rowItems(row.original)
+  if (keepContextItems) keepContextItems = false
+  else contextItems.value = rowItems(row.original)
 }
+
+// ---- row wheel: press on a row and drag (or hold) ---------------------------
+/** The context menu, opened at this point with other items: the trigger takes its position from the event. */
+const menuTrigger = useTemplateRef<HTMLElement>('menuTrigger')
+function openMenuAt(point: { x: number; y: number }, items: DropdownMenuItem[][]) {
+  const row = document.elementFromPoint(point.x, point.y)?.closest('tbody tr')
+  const el = row && menuTrigger.value?.contains(row) ? row : menuTrigger.value
+  if (!el) return
+  contextItems.value = items
+  keepContextItems = row === el
+  el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: point.x, clientY: point.y, button: 2 }))
+}
+
+/**
+ * Fixed directions, so they turn into muscle memory: Junk left and Keep right (as in triage),
+ * Collections on top, the statuses across the bottom. Choosing what the games already have removes it.
+ * A row in the selection stands for the whole selection.
+ */
+function wheelMenu(row: Row): { subject: string; segments: WheelSegment[] } {
+  const target: Target = selectedRows.value.some((r) => r.appId === row.appId)
+    ? { rows: selectedRows.value, fromSelection: true }
+    : { rows: [row], fromSelection: false }
+  const all = (test: (r: Row) => boolean) => target.rows.every(test)
+  const mark = (m: Mark, from: number, to: number): WheelSegment => {
+    const current = all((r) => r.mark === m)
+    return { id: m, label: markStyle[m].label, icon: markStyle[m].icon, color: markStyle[m].color, from, to, current, run: () => void markFor(target, current ? null : m) }
+  }
+  const STATUS_FROM = 35
+  const STATUS_TO = 145
+  const list = statuses.value === null ? [] : usableStatuses.value
+  const step = (STATUS_TO - STATUS_FROM) / Math.max(list.length, 1)
+  const statusSegments: WheelSegment[] =
+    list.length === 0
+      ? [{ id: 'status', label: 'No play statuses', icon: 'i-lucide-list-checks', color: 'neutral', from: STATUS_FROM, to: STATUS_TO, disabled: true }]
+      : list.map((s, i) => {
+          const current = all((r) => r.statuses.includes(s.key))
+          return {
+            id: `status:${s.key}`,
+            label: s.name,
+            color: statusGroup.colorOf(s.key),
+            from: STATUS_FROM + i * step,
+            to: STATUS_FROM + (i + 1) * step,
+            current,
+            run: () => void statusFor(target, current ? null : s.key),
+          }
+        })
+  return {
+    subject: target.rows.length === 1 ? row.name : `${target.rows.length} games`,
+    segments: [
+      { id: 'collections', label: 'Collections…', icon: 'i-lucide-folder', color: 'neutral', from: -125, to: -55, run: (p) => openMenuAt(p, steamCollectionItems(target)) },
+      mark('keep', -55, STATUS_FROM),
+      ...statusSegments,
+      mark('junk', STATUS_TO, 235),
+    ],
+  }
+}
+const { wheel, onHover: onRowHover, onPointerdown: onWheelPointerdown } = useRowWheel(wheelMenu)
 
 /** One game's details, opened from its cover, name, menu or Achievements cell. */
 const detail = reactive({ open: false, appId: null as number | null, tab: 'overview' as 'overview' | 'achievements' })
@@ -897,32 +954,38 @@ const columnItems = computed<DropdownMenuItem[]>(() =>
            Right-click on a row opens its menu (rowItems). Bind @contextmenu, not :on-contextmenu: the prop form replaces
            UContextMenu's own handler instead of merging with it, and the browser menu shows instead. -->
       <UContextMenu v-if="view" :items="contextItems">
-        <UTable
-          ref="table"
-          v-model:row-selection="rowSelection"
-          v-model:sorting="sorting"
-          v-model:global-filter="search"
-          v-model:column-visibility="columnVisibility"
-          :data="rows"
-          :columns="columns"
-          :loading="loading"
-          :virtualize="{ estimateSize: 62 }"
-          :ui="{ base: 'table-fixed w-full min-w-(--bx-table-min)' }"
-          :style="{ '--bx-table-min': `${tableMinRem}rem` }"
-          sticky
-          class="min-h-0 flex-1"
-          @select="onRowClick"
-          @contextmenu="onRowContextmenu"
-        >
-          <template #empty>
-            <div class="flex flex-col items-center gap-2 py-10 text-muted">
-              <UIcon name="i-lucide-search-x" class="size-8" />
-              <p>No games here{{ chips.length > 0 || search ? ' with these filters' : '' }}.</p>
-              <UButton v-if="chips.length > 0" color="neutral" variant="outline" size="sm" @click="resetFilters">Clear filters</UButton>
-            </div>
-          </template>
-        </UTable>
+        <!-- Pressing on a row and dragging (or holding) opens the wheel (useRowWheel); no text selection, so the drag
+             doesn't select any, and no dragging of cover images. -->
+        <div ref="menuTrigger" class="flex min-h-0 flex-1 flex-col select-none" @pointerdown="onWheelPointerdown" @dragstart.prevent>
+          <UTable
+            ref="table"
+            v-model:row-selection="rowSelection"
+            v-model:sorting="sorting"
+            v-model:global-filter="search"
+            v-model:column-visibility="columnVisibility"
+            :data="rows"
+            :columns="columns"
+            :loading="loading"
+            :virtualize="{ estimateSize: 62 }"
+            :ui="{ base: 'table-fixed w-full min-w-(--bx-table-min)' }"
+            :style="{ '--bx-table-min': `${tableMinRem}rem` }"
+            sticky
+            class="min-h-0 flex-1"
+            @select="onRowClick"
+            @contextmenu="onRowContextmenu"
+            @hover="onRowHover"
+          >
+            <template #empty>
+              <div class="flex flex-col items-center gap-2 py-10 text-muted">
+                <UIcon name="i-lucide-search-x" class="size-8" />
+                <p>No games here{{ chips.length > 0 || search ? ' with these filters' : '' }}.</p>
+                <UButton v-if="chips.length > 0" color="neutral" variant="outline" size="sm" @click="resetFilters">Clear filters</UButton>
+              </div>
+            </template>
+          </UTable>
+        </div>
       </UContextMenu>
+      <RowWheel v-bind="wheel" />
 
       <!-- Actions for the selection float above the table, so nothing else moves when rows are selected. -->
       <div
