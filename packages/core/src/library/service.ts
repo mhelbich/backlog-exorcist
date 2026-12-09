@@ -18,6 +18,7 @@ import {
   type Achievement,
   type AchievementRecord,
   type AchievementSchema,
+  type UserAchievements,
   type AchievementSet,
   type AchievementSummary,
   type SchemaAchievement,
@@ -136,8 +137,13 @@ export interface AchievementGroup {
 export interface GameAchievements {
   readonly summary: AchievementSummary | null
   readonly fetchedAt: Date | null
-  /** Null until fetched, and for private games. */
+  /** Null until fetched, for private games, and for unplayed games Steam has no list for. */
   readonly groups: readonly AchievementGroup[] | null
+  /**
+   * Never played: the list (if any) is Steam's schema with nothing unlocked, looked up when the
+   * details ask for it; the background sync only fetches lists of played games (ADR 0015).
+   */
+  readonly unplayed: boolean
 }
 
 /** An app's store data with tag and category names resolved. IDs without a known name are left out. */
@@ -266,6 +272,18 @@ export function createLibraryService({ api, storage, clock = systemClock, bridge
   const repo = new LibraryRepository(storage)
   /** Store media per game for this session: they're only looked at, so they aren't stored. */
   const media = new Map<number, Promise<StoreMedia | null>>()
+  /** Achievement schemas of unplayed games for this session, for their details; failures aren't kept. */
+  const schemas = new Map<number, Promise<AchievementSchema | null>>()
+  function schemaFor(appId: number): Promise<AchievementSchema | null> {
+    const known = schemas.get(appId)
+    if (known) return known
+    const lookup = api.getAchievementSchema(appId).catch(() => {
+      schemas.delete(appId)
+      return null
+    })
+    schemas.set(appId, lookup)
+    return lookup
+  }
 
   /**
    * Look up current image URLs for these apps and merge them into the stored ones. Returns how many
@@ -499,10 +517,19 @@ export function createLibraryService({ api, storage, clock = systemClock, bridge
       const game = snapshot === null ? undefined : libraryGames(snapshot, client).find((g) => g.appId === appId)
       if (record === undefined || game === undefined) return null
       const multiplayer = isMultiplayerGame(storeInfo(storeRecords.get(appId), storeNames))
+      const unplayed = game.playtimeMinutes === 0 && game.lastPlayedAt === null
+      let { achievements, sets } = record
+      // An unplayed game has no stored list: everything would be locked, so the sync skips it. For its
+      // details, Steam's schema gives the list (names, descriptions, global shares), all locked.
+      if (achievements === null && unplayed && !record.private) {
+        const schema = await schemaFor(appId)
+        if (schema !== null) ({ achievements, sets } = mergeAchievements(schema, NOTHING_UNLOCKED))
+      }
       return {
         summary: summarizeAchievements(record, game, multiplayer),
         fetchedAt: record.fetchedAt,
-        groups: record.achievements === null ? null : achievementGroups(record.achievements, record.sets, multiplayer),
+        groups: achievements === null ? null : achievementGroups(achievements, sets, multiplayer),
+        unplayed,
       }
     },
 
@@ -748,6 +775,9 @@ function isMultiplayerGame(store: StoreInfo | null): boolean {
 }
 
 /** Achievements per set, in the schema's set order; sets without achievements are left out. */
+
+/** The user's side of an unplayed game: nothing unlocked, every set achievable. */
+const NOTHING_UNLOCKED: UserAchievements = { hash: null, achievements: [], sets: [] }
 function achievementGroups(achievements: readonly Achievement[], sets: readonly AchievementSet[], multiplayer: boolean): AchievementGroup[] {
   const known = sets.length > 0 ? sets : [{ id: 0, name: 'Achievements', dlcAppId: null, archived: false, achievable: true, completed: false }]
   const orphans = achievements.filter((a) => !known.some((s) => s.id === a.setId))
