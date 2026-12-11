@@ -42,6 +42,7 @@ const links = computed(() => [
         </template>
 
         <template #footer="{ collapsed }">
+          <AppUpdate :collapsed="collapsed" />
           <SidebarStatus :collapsed="collapsed" />
           <div class="flex items-center gap-1" :class="collapsed ? 'flex-col' : ''">
             <ThemePicker />

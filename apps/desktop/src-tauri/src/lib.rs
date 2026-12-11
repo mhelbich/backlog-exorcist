@@ -2,7 +2,8 @@
 //! a proxy that adds the key to Steam Web API requests so JS never sees it (ADR 0007),
 //! opening a game in the Steam client by app ID, and the bridge to the running Steam
 //! client's devtools for hiding games and filling collections (ADR 0004), and restarting
-//! Steam with or without debug mode (ADR 0013).
+//! Steam with or without debug mode (ADR 0013). Updates come from GitHub Releases through
+//! the updater plugin, checked and installed only when the user asks (ADR 0022).
 
 mod keychain;
 mod launch;
@@ -23,6 +24,8 @@ pub fn run() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .manage(http)
         .invoke_handler(tauri::generate_handler![
             storage::kv_get,
