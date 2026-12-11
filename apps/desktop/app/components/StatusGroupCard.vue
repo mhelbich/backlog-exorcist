@@ -78,7 +78,7 @@ async function removeGroup() {
       <li v-for="s in statuses" :key="s.key" class="flex items-center gap-2">
         <span class="size-2.5 shrink-0 rounded-full" :class="dotClass(colorOf(s.key))" />
         <span class="font-medium">{{ s.name }}</span>
-        <span v-if="s.state === 'linked' && sizeOf(s.collectionId) !== null" class="text-muted">{{ sizeOf(s.collectionId) }} games</span>
+        <span v-if="s.state === 'linked' && sizeOf(s.collectionId) !== null" class="text-muted">{{ sizeOf(s.collectionId) }} {{ sizeOf(s.collectionId) === 1 ? 'game' : 'games' }}</span>
         <UBadge v-if="s.state === 'queued'" color="primary" variant="subtle" size="sm" icon="i-lucide-clock">Created on apply</UBadge>
         <UBadge v-if="s.state === 'missing'" color="warning" variant="subtle" size="sm" icon="i-lucide-triangle-alert">Collection gone</UBadge>
       </li>
