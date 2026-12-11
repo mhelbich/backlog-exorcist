@@ -7,9 +7,12 @@
   "license": "GPL-3.0-only",
   "scripts": {
     "dev": "nuxt dev --port 3210",
+    "demo": "nuxt dev --port 3211 --dotenv demo/demo.env",
     "generate": "nuxt generate",
     "postinstall": "nuxt prepare",
-    "typecheck": "nuxt typecheck",
+    "typecheck": "nuxt typecheck && tsc -p demo",
+    "demo:capture": "node --env-file-if-exists=../../.env demo/capture.ts",
+    "screenshots": "node demo/screenshots.ts",
     "tauri": "tauri"
   },
   "dependencies": {
@@ -29,6 +32,7 @@
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.13.0",
+    "playwright-core": "~1.65.2",
     "typescript": "~6.0.3",
     "vue-tsc": "^3.3.14"
   }

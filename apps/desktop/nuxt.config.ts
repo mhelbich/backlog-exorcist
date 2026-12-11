@@ -25,5 +25,7 @@ export default defineNuxtConfig({
     clearScreen: false,
     envPrefix: ['VITE_', 'TAURI_ENV_*'],
     server: { strictPort: true },
+    // Demo mode (demo/services.ts): BX_DEMO=1 at build time; the demo code is dropped otherwise.
+    define: { __BX_DEMO__: JSON.stringify(process.env['BX_DEMO'] === '1') },
   },
 })

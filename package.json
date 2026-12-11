@@ -16,6 +16,8 @@
     "check": "pnpm lint && pnpm typecheck && pnpm test",
     "bx": "pnpm --filter @backlog-exorcist/cli bx",
     "desktop": "pnpm --filter @backlog-exorcist/desktop tauri dev",
+    "screenshots": "pnpm --filter @backlog-exorcist/desktop screenshots",
+    "demo": "pnpm --filter @backlog-exorcist/desktop demo",
     "desktop:build": "pnpm --filter @backlog-exorcist/desktop tauri build",
     "desktop:build:linux": "docker build -f docker/linux-build.Dockerfile --target export --output type=local,dest=dist/linux .",
     "test:rust": "cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml",
