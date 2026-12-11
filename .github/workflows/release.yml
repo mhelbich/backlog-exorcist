@@ -1,0 +1,53 @@
+# A tag vX.Y.Z builds the Windows installer and the updater files into a draft GitHub Release
+# (ADR 0021, ADR 0022). Publish the draft after installing it once.
+#
+#   pnpm version:set 0.2.0 && git commit -am "chore: v0.2.0" && git tag v0.2.0 && git push --follow-tags
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  windows:
+    name: Windows installer
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          cache: true
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri
+      - run: pnpm install --frozen-lockfile
+      - name: Tag matches the app version
+        run: pnpm version:check ${{ github.ref_name }}
+      - run: pnpm check
+      - run: pnpm --filter @backlog-exorcist/desktop generate
+      - run: pnpm test:rust
+      - uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Signs the updater files; never in the repository (ADR 0022).
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          projectPath: apps/desktop
+          tauriScript: pnpm tauri
+          args: --config src-tauri/tauri.release.conf.json
+          tagName: ${{ github.ref_name }}
+          releaseName: Backlog Exorcist ${{ github.ref_name }}
+          releaseDraft: true
+          generateReleaseNotes: true
+          updaterJsonPreferNsis: true
