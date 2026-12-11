@@ -1,9 +1,10 @@
 {
   "name": "@backlog-exorcist/desktop",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "description": "Tauri 2 desktop app with a client-only Nuxt UI.",
+  "license": "GPL-3.0-only",
   "scripts": {
     "dev": "nuxt dev --port 3210",
     "generate": "nuxt generate",

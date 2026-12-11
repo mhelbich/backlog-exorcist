@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "description": "Pure domain logic: no Tauri, Vue or Node imports.",
+  "license": "GPL-3.0-only",
   "exports": {
     ".": "./src/index.ts",
     "./testing": "./src/testing/fakes.ts"

@@ -52,7 +52,7 @@ export default tseslint.config(
     rules: { 'vue/multi-word-component-names': 'off' },
   },
   {
-    files: ['**/*.js', '*.config.ts', 'packages/*/vitest.config.ts'],
+    files: ['**/*.js', '*.config.ts', 'packages/*/vitest.config.ts', 'scripts/vitest.config.ts'],
     extends: [tseslint.configs.disableTypeChecked],
     languageOptions: { globals: globals.node },
   },

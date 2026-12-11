@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "description": "Dev CLI to exercise core against the real Steam API.",
+  "license": "GPL-3.0-only",
   "scripts": {
     "bx": "node --env-file-if-exists=../../.env src/main.ts",
     "typecheck": "tsc --noEmit"

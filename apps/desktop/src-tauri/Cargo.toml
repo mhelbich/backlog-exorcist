@@ -4,6 +4,8 @@ version = "0.1.0"
 description = "Sort a big game library for Steam"
 edition = "2024"
 rust-version = "1.92"
+license = "GPL-3.0-only"
+repository = "https://github.com/mhelbich/backlog-exorcist"
 publish = false
 
 [lib]
