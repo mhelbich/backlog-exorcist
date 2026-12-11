@@ -8,27 +8,40 @@ import {
 import { createLibraryService, createSteamSyncService, createSteamWebApi, SteamApiError } from '@backlog-exorcist/core'
 import { isTauri } from '@tauri-apps/api/core'
 
-/** False when the Nuxt dev server is opened in a normal browser: there is no Rust side then. */
-export const inDesktopApp = isTauri()
+declare const __BX_DEMO__: boolean
 
-const storage = createTauriStorage()
-/** The running Steam client, through Rust (ADR 0004). Reads need Steam in debug mode. */
-const steamClient = createTauriSteamClientBridge()
+/** A made-up library instead of Steam (`BX_DEMO=1`, demo/services.ts), for screenshots and trying the UI in a browser. */
+export const demoMode = __BX_DEMO__
 
-/** The key is added on the Rust side; JS never sees it (ADR 0007). */
-export const library = createLibraryService({
-  api: createSteamWebApi({ http: createTauriSteamHttpClient(), apiKey: 'transport' }),
-  storage,
-  bridge: steamClient,
-})
+/**
+ * Whether the services work: in the desktop app, or in demo mode. False when the Nuxt dev server
+ * is opened in a normal browser: there is no Rust side then.
+ */
+export const inDesktopApp = demoMode || isTauri()
 
-export const apiKeyStore = createTauriApiKeyStore()
+function createTauriServices() {
+  const storage = createTauriStorage()
+  /** The running Steam client, through Rust (ADR 0004). Reads need Steam in debug mode. */
+  const steamClient = createTauriSteamClientBridge()
+  /** The key is added on the Rust side; JS never sees it (ADR 0007). */
+  const library = createLibraryService({
+    api: createSteamWebApi({ http: createTauriSteamHttpClient(), apiKey: 'transport' }),
+    storage,
+    bridge: steamClient,
+  })
+  return {
+    library,
+    /** Pending changes to Steam's organization (ADR 0012), applied through Rust (ADR 0004): queue, review, apply. */
+    steamSync: createSteamSyncService({ bridge: steamClient, library, storage }),
+    apiKeyStore: createTauriApiKeyStore(),
+    /** Opens the game's page in the Steam client (steam:// URL built on the Rust side). */
+    openGameInSteam: (appId: number) => openInSteam(appId),
+  }
+}
 
-/** Pending changes to Steam's organization (ADR 0012), applied through Rust (ADR 0004): queue, review, apply. */
-export const steamSync = createSteamSyncService({ bridge: steamClient, library, storage })
+const services = demoMode ? await (await import('~~/demo/services')).createDemoServices() : createTauriServices()
 
-/** Opens the game's page in the Steam client (steam:// URL built on the Rust side). */
-export const openGameInSteam = (appId: number) => openInSteam(appId)
+export const { library, steamSync, apiKeyStore, openGameInSteam } = services
 
 /** Rust commands reject with plain strings; core throws Errors. */
 export function errorMessage(error: unknown): string {
