@@ -3,13 +3,14 @@
   "private": true,
   "type": "module",
   "description": "Sort a big game library for Steam: separate junk from gems, organize it, play what you own.",
+  "license": "GPL-3.0-only",
   "packageManager": "pnpm@12.26.0",
   "engines": {
     "node": ">=26.14.0"
   },
   "scripts": {
     "lint": "eslint .",
-    "typecheck": "pnpm -r --parallel run typecheck",
+    "typecheck": "pnpm -r --parallel run typecheck && tsc -p scripts",
     "test": "vitest run",
     "test:watch": "vitest",
     "check": "pnpm lint && pnpm typecheck && pnpm test",
@@ -18,6 +19,8 @@
     "desktop:build": "pnpm --filter @backlog-exorcist/desktop tauri build",
     "desktop:build:linux": "docker build -f docker/linux-build.Dockerfile --target export --output type=local,dest=dist/linux .",
     "test:rust": "cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml",
+    "version:set": "node scripts/version.ts set",
+    "version:check": "node scripts/version.ts check",
     "check:docker": "docker build -f docker/check.Dockerfile -t backlog-exorcist-check . && docker run --rm backlog-exorcist-check"
   },
   "devDependencies": {

@@ -4,7 +4,7 @@
 
 use keyring::{Entry, Error};
 
-const SERVICE: &str = "dev.helbich.backlog-exorcist";
+const SERVICE: &str = "de.mhelbich.backlog-exorcist";
 const ACCOUNT: &str = "steam-web-api-key";
 
 fn entry() -> Result<Entry, String> {

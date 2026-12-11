@@ -1,8 +1,8 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "backlog-exorcist",
-  "version": "0.1.0",
-  "identifier": "dev.helbich.backlog-exorcist",
+  "version": "../package.json",
+  "identifier": "de.mhelbich.backlog-exorcist",
   "build": {
     "frontendDist": "../.output/public",
     "devUrl": "http://127.0.0.1:3210",

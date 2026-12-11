@@ -1,6 +1,6 @@
 # 0010. Release builds: Linux in Docker, Windows and macOS in CI
 
-- Status: Proposed
+- Status: Superseded by [0021](0021-windows-releases-from-tags.md) (the Docker build for Linux stays)
 - Date: 2026-12-04
 - Deciders: Matthias
 

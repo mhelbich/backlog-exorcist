@@ -21,7 +21,7 @@ If one part of a decision is built and another isn't, split it into two ADRs rat
 | [0007](0007-desktop-api-key-stays-in-rust.md) | In the desktop app the API key stays on the Rust side | Accepted |
 | [0008](0008-typescript-toolchain.md) | TypeScript 6.0, erasable syntax only, Node runs .ts directly | Accepted |
 | [0009](0009-docker-for-checks.md) | Docker for lint, typecheck and tests only | Accepted |
-| [0010](0010-release-builds.md) | Release builds: Linux in Docker, Windows and macOS in CI | Proposed |
+| [0010](0010-release-builds.md) | Release builds: Linux in Docker, Windows and macOS in CI | Superseded by 0021 |
 | [0011](0011-desktop-storage.md) | Desktop storage: JSON files behind KeyValueStorage first | Accepted |
 | [0012](0012-steam-is-the-source-of-truth-for-organization.md) | Steam is the source of truth for organization; the app edits it with pending changes | Proposed |
 | [0013](0013-app-restarts-steam-for-debug-mode.md) | The app may restart the Steam client to switch debug mode | Accepted |
@@ -30,6 +30,10 @@ If one part of a decision is built and another isn't, split it into two ADRs rat
 | [0016](0016-achievement-sets-from-the-player-service.md) | Achievements per game from the Player service, counted by achievable sets | Accepted |
 | [0017](0017-verdict-marks-and-a-status-group.md) | Marks are the verdict; play status is an opt-in group of Steam collections | Accepted |
 | [0018](0018-explainable-junk-score.md) | Junk likelihood is an explainable sum of weighted signals, a suggestion only | Accepted |
+| [0019](0019-gpl-3-license.md) | GPL-3.0 license | Accepted |
+| [0020](0020-app-identifier.md) | App identifier `de.mhelbich.backlog-exorcist` | Accepted |
+| [0021](0021-windows-releases-from-tags.md) | Windows releases from tags in GitHub Actions; Linux stays a local Docker build | Proposed |
+| [0022](0022-updater-and-unsigned-windows-builds.md) | Tauri updater from the first release; Windows builds unsigned for now | Proposed |
 
 ## Template
 

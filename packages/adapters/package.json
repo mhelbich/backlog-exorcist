@@ -3,7 +3,8 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Platform adapters for the core ports (Node now, Tauri later).",
+  "description": "Platform adapters for the core ports (Node and Tauri).",
+  "license": "GPL-3.0-only",
   "exports": {
     "./node": "./src/node/index.ts",
     "./tauri": "./src/tauri/index.ts"
