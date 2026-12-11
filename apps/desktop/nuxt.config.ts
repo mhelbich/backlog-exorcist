@@ -15,7 +15,8 @@ export default defineNuxtConfig({
   ui: { fonts: false },
   icon: {
     provider: 'none',
-    clientBundle: { scan: true },
+    // The default scan skips .ts files; composables name icons too (useLibraryViews.ts).
+    clientBundle: { scan: { globInclude: ['**/*.{vue,ts}'] } },
   },
 
   devServer: { host: '127.0.0.1', port: 3210 },
