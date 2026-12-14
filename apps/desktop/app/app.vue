@@ -13,6 +13,11 @@ const links = computed(() => [
   },
   { label: 'Settings', icon: 'i-lucide-settings', to: '/settings' },
 ])
+/** The second group at the bottom of the sidebar: information, not work. */
+const infoLinks = [
+  { label: 'Guide', icon: 'i-lucide-circle-help', to: '/guide' },
+  { label: 'About', icon: 'i-lucide-info', to: '/about' },
+]
 </script>
 
 <template>
@@ -39,7 +44,10 @@ const links = computed(() => [
         </template>
 
         <template #default="{ collapsed }">
+          <!-- Opens the search (Ctrl+K), AppSearch below. -->
+          <UDashboardSearchButton :collapsed="collapsed" />
           <UNavigationMenu :items="links" orientation="vertical" :collapsed="collapsed" tooltip />
+          <UNavigationMenu :items="infoLinks" orientation="vertical" :collapsed="collapsed" tooltip class="mt-auto" />
         </template>
 
         <template #footer="{ collapsed }">
@@ -54,6 +62,7 @@ const links = computed(() => [
 
       <NuxtPage />
       <SteamOutbox />
+      <AppSearch />
     </UDashboardGroup>
   </UApp>
 </template>

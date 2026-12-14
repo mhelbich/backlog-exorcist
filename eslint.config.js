@@ -5,7 +5,7 @@ import tseslint from 'typescript-eslint'
 import pluginVue from 'eslint-plugin-vue'
 
 export default tseslint.config(
-  { ignores: ['**/node_modules/**', '**/dist/**', '**/.nuxt/**', '**/.output/**', '**/target/**', '**/coverage/**', '**/src-tauri/gen/**'] },
+  { ignores: ['**/node_modules/**', '**/dist/**', '**/.nuxt/**', '**/.nuxt-demo/**', '**/.output/**', '**/target/**', '**/coverage/**', '**/src-tauri/gen/**'] },
   js.configs.recommended,
   ...tseslint.configs.strictTypeChecked,
   {

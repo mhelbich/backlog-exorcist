@@ -1,3 +1,7 @@
+import { readFileSync } from 'node:fs'
+
+const { version } = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string }
+
 // Client-only SPA for Tauri (ADR 0001): no SSR, no server routes; `nuxt generate` emits static files.
 export default defineNuxtConfig({
   compatibilityDate: '2026-12-01',
@@ -21,11 +25,14 @@ export default defineNuxtConfig({
 
   devServer: { host: '127.0.0.1', port: 3210 },
   ignore: ['**/src-tauri/**'],
+  // The demo builds into its own folder, so it runs next to `pnpm desktop` without touching its .nuxt.
+  ...(process.env['BX_DEMO'] === '1' ? { buildDir: '.nuxt-demo' } : {}),
   vite: {
     clearScreen: false,
     envPrefix: ['VITE_', 'TAURI_ENV_*'],
     server: { strictPort: true },
     // Demo mode (demo/services.ts): BX_DEMO=1 at build time; the demo code is dropped otherwise.
-    define: { __BX_DEMO__: JSON.stringify(process.env['BX_DEMO'] === '1') },
+    // The app version for the About page, from package.json (ADR 0021).
+    define: { __BX_DEMO__: JSON.stringify(process.env['BX_DEMO'] === '1'), __BX_VERSION__: JSON.stringify(version) },
   },
 })

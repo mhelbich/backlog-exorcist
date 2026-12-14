@@ -1,6 +1,6 @@
 //! Thin Rust side (ADR 0001): file storage (ADR 0011), the API key in the OS keychain,
 //! a proxy that adds the key to Steam Web API requests so JS never sees it (ADR 0007),
-//! opening a game in the Steam client by app ID, and the bridge to the running Steam
+//! opening a game in the Steam client by app ID and the app's own data folder, and the bridge to the running Steam
 //! client's devtools for hiding games and filling collections (ADR 0004), and restarting
 //! Steam with or without debug mode (ADR 0013). Updates come from GitHub Releases through
 //! the updater plugin, checked and installed only when the user asks (ADR 0022).
@@ -36,6 +36,7 @@ pub fn run() {
             keychain::api_key_delete,
             steam::steam_get,
             launch::open_in_steam,
+            launch::open_data_folder,
             steam_client::steam_client_status,
             steam_client::steam_client_state,
             steam_client::steam_client_app_logo,

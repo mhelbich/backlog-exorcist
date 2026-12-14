@@ -164,5 +164,6 @@ export async function createDemoServices() {
       remove: () => Promise.resolve(void (hasKey = false)),
     },
     openGameInSteam: () => Promise.resolve(),
+    openDataFolder: () => Promise.resolve(),
   }
 }

@@ -29,6 +29,28 @@ async function checkForUpdate(): Promise<void> {
   }
 }
 
+/** The answer of a check started by hand (About page). */
+export type UpdateCheck =
+  | { readonly kind: 'current' }
+  | { readonly kind: 'available'; readonly version: string }
+  /** Development and demo builds don't update; neither does the app in a browser. */
+  | { readonly kind: 'unavailable' }
+  | { readonly kind: 'error'; readonly message: string }
+
+/** Checks now, whatever the startup check found; an update found shows in the sidebar too. */
+async function checkNow(): Promise<UpdateCheck> {
+  if (demoMode || import.meta.dev || !isTauri()) return { kind: 'unavailable' }
+  try {
+    update = await check()
+    checked = true
+    if (!update) return { kind: 'current' }
+    state.value = { kind: 'available', version: update.version, notes: update.body?.trim() || null, error: null }
+    return { kind: 'available', version: update.version }
+  } catch (e) {
+    return { kind: 'error', message: errorMessage(e) }
+  }
+}
+
 async function install(): Promise<void> {
   if (!update || state.value.kind !== 'available') return
   const { version, notes } = state.value
@@ -51,5 +73,5 @@ async function install(): Promise<void> {
 }
 
 export function useAppUpdate() {
-  return { state: readonly(state), checkForUpdate, install }
+  return { state: readonly(state), checkForUpdate, checkNow, install }
 }

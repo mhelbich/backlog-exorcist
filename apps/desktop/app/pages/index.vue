@@ -397,6 +397,20 @@ function startTriage() {
 // Each game starts on its overview.
 watch(triage.current, () => (detail.tab = 'overview'))
 
+// A game picked in the search (Ctrl+K) opens here once its row exists.
+const gameRequest = useGameRequest()
+watch(
+  [gameRequest.requested, allRows],
+  ([appId]) => {
+    if (appId === null) return
+    const row = rowById(appId)
+    if (!row) return
+    gameRequest.clear()
+    if (triage.state.value !== 'running') openDetail(row)
+  },
+  { immediate: true },
+)
+
 /** The panel shows triage's game while it runs, its summary when it ended, else the opened game. */
 const panelAppId = computed(() => (triage.state.value === 'off' ? detail.appId : triage.current.value))
 const panelOpen = computed({
@@ -940,7 +954,10 @@ const columnItems = computed<DropdownMenuItem[]>(() =>
             <UIcon name="i-lucide-library" class="size-10 text-muted" />
             <template v-if="!steamId">
               <p>Connect your Steam profile and add an API key to get started.</p>
-              <UButton to="/settings" icon="i-lucide-settings">Open settings</UButton>
+              <div class="flex flex-wrap justify-center gap-2">
+                <UButton to="/settings" icon="i-lucide-settings">Open settings</UButton>
+                <UButton to="/guide" icon="i-lucide-circle-help" color="neutral" variant="outline">How it works</UButton>
+              </div>
             </template>
             <template v-else>
               <p>Profile connected. Load your library from Steam.</p>

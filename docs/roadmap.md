@@ -84,6 +84,12 @@ Found testing v0.1.0: marks reach Steam only after "Queue enabled" on another pa
 - [x] Demo, screenshots and README; the triage summary offers the review
 - [ ] Release notes for the next version: the junk rule now shows its hides as pending right away
 
+## Help and navigation
+
+- [x] Guide page: how the app works, section by section (getting started, library, the wheel, triage, play status, rules, the outbox, keys), with cropped pictures of the demo as WebP (`pnpm screenshots` writes them to `public/guide/`); the welcome links to it
+- [x] About page: version, a manual update check, release notes, GitHub and issues; privacy and safety (data folder with a button that opens it, the key in the keychain, who the app talks to, debug mode); license and credits. Guide and About sit in a second group at the bottom of the sidebar
+- [x] Search (Ctrl+K, Nuxt UI's dashboard search): games (opens their details), pages and actions (review changes, sync)
+
 ## Later
 
 - "What to play tonight" picker (HowLongToBeat length, tags close to the most-played games)

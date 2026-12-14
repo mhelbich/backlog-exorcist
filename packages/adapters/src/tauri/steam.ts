@@ -28,3 +28,8 @@ export function openInSteam(appId: number, invoke: Invoke = defaultInvoke): Prom
   if (!Number.isInteger(appId) || appId <= 0) return Promise.reject(new Error(`Not a Steam app ID: ${appId}`))
   return invoke<null>('open_in_steam', { appId }).then(() => undefined)
 }
+
+/** Opens the app's own data folder in the file manager. Rust picks the path; JS can't name one. */
+export function openDataFolder(invoke: Invoke = defaultInvoke): Promise<void> {
+  return invoke<null>('open_data_folder').then(() => undefined)
+}

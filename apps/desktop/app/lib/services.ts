@@ -3,12 +3,18 @@ import {
   createTauriSteamClientBridge,
   createTauriSteamHttpClient,
   createTauriStorage,
+  openDataFolder,
   openInSteam,
 } from '@backlog-exorcist/adapters/tauri'
 import { createLibraryService, createSteamSyncService, createSteamWebApi, SteamApiError } from '@backlog-exorcist/core'
 import { isTauri } from '@tauri-apps/api/core'
+import { openUrl } from '@tauri-apps/plugin-opener'
 
 declare const __BX_DEMO__: boolean
+declare const __BX_VERSION__: string
+
+/** The app version (apps/desktop/package.json, ADR 0021), for the About page. */
+export const appVersion = __BX_VERSION__
 
 /** A made-up library instead of Steam (`BX_DEMO=1`, demo/services.ts), for screenshots and trying the UI in a browser. */
 export const demoMode = __BX_DEMO__
@@ -36,12 +42,20 @@ function createTauriServices() {
     apiKeyStore: createTauriApiKeyStore(),
     /** Opens the game's page in the Steam client (steam:// URL built on the Rust side). */
     openGameInSteam: (appId: number) => openInSteam(appId),
+    /** The app's data folder in the file manager (path chosen on the Rust side). */
+    openDataFolder: () => openDataFolder(),
   }
 }
 
 const services = demoMode ? await (await import('~~/demo/services')).createDemoServices() : createTauriServices()
 
-export const { library, steamSync, apiKeyStore, openGameInSteam } = services
+export const { library, steamSync, apiKeyStore, openGameInSteam, openDataFolder: openAppDataFolder } = services
+
+/** Opens an http(s) link in the default browser; in a plain browser (demo), in a new tab. */
+export function openExternal(url: string): void {
+  if (isTauri()) void openUrl(url)
+  else window.open(url, '_blank', 'noopener')
+}
 
 /** Rust commands reject with plain strings; core throws Errors. */
 export function errorMessage(error: unknown): string {
