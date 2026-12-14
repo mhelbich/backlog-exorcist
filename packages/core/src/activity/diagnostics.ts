@@ -54,6 +54,8 @@ export function diagnosticsReport(input: DiagnosticsInput): string {
         return `- ${at} rules saved: ${e.count}`
       case 'status-group':
         return `- ${at} status group: ${e.names === null ? 'removed' : e.names.length}`
+      case 'backup':
+        return `- ${at} backup ${e.action}: ${e.marks} marks`
     }
   }
   return scrub(

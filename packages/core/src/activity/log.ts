@@ -37,6 +37,8 @@ export type ActivityEvent =
   /** Rules saved, reset or deleted; merged with the previous entry for a few minutes. */
   | { readonly kind: 'rules'; readonly count: number }
   | { readonly kind: 'status-group'; readonly names: readonly string[] | null }
+  /** A backup written (by hand or automatically) or imported, with how many marks it held. */
+  | { readonly kind: 'backup'; readonly action: 'export' | 'import' | 'auto'; readonly marks: number }
   | { readonly kind: 'error'; readonly area: ActivityArea; readonly message: string }
 
 export type ActivityEntry = ActivityEvent & { readonly at: Date }
@@ -122,6 +124,10 @@ function parseEntry(raw: unknown): ActivityEntry | null {
       return typeof raw['count'] === 'number' ? { kind: 'rules', at, count: raw['count'] } : null
     case 'status-group':
       return { kind: 'status-group', at, names: raw['names'] === null ? null : strings(raw['names']) }
+    case 'backup': {
+      const action = raw['action'] === 'export' || raw['action'] === 'import' || raw['action'] === 'auto' ? raw['action'] : null
+      return action && typeof raw['marks'] === 'number' ? { kind: 'backup', at, action, marks: raw['marks'] } : null
+    }
     case 'error': {
       const area = AREAS.find((a) => a === raw['area'])
       return area && typeof raw['message'] === 'string' ? { kind: 'error', at, area, message: raw['message'] } : null
