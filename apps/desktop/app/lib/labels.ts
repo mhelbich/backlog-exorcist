@@ -1,4 +1,4 @@
-import type { AppKind, Mark, VisibilityRule } from '@backlog-exorcist/core'
+import type { AppKind, Mark, PendingChange, VisibilityRule } from '@backlog-exorcist/core'
 
 export const markLabels: Record<Mark, string> = {
   keep: 'Keep',
@@ -21,4 +21,10 @@ export const visibilityLabels: Record<VisibilityRule, string> = {
   unchanged: "Don't change",
   hide: 'Hide',
   unhide: 'Unhide',
+}
+
+/** An applied change in the past tense: "hidden in Steam", "added to "Games"". */
+export function describeDone(change: PendingChange): string {
+  if (change.kind === 'hidden') return change.hidden ? 'hidden in Steam' : 'unhidden in Steam'
+  return change.member ? `added to "${change.collection}"` : `removed from "${change.collection}"`
 }

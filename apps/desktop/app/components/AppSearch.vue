@@ -16,6 +16,7 @@ const pages: CommandPaletteItem[] = [
   { label: 'Settings', description: 'API key, profile', icon: 'i-lucide-settings', to: '/settings' },
   { label: 'Guide', description: 'How the app works', icon: 'i-lucide-circle-help', to: '/guide' },
   { label: 'About', description: 'Version, updates, privacy, your data', icon: 'i-lucide-info', to: '/about' },
+  { label: 'Activity', description: 'What the app did and when; bug report', icon: 'i-lucide-history', to: '/activity' },
 ]
 
 const groups = computed<CommandPaletteGroup<CommandPaletteItem>[]>(() => {

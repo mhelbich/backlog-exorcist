@@ -21,18 +21,9 @@ const busy = ref<'checking' | 'applying' | 'restarting' | null>(null)
 const error = ref<string | null>(null)
 const { view, load: loadLibrary } = useLibrary()
 const { pending, edits, count, ready, reload, discard, discardEdits, clear, originOf, outboxOpen, steamStatus: status } = usePendingChanges()
-const { ruleById } = useRules()
-
+const rules = useRules()
 /** "Rule: Games marked Junk → hide", "Status: Playing"; nothing for changes you queued yourself. */
-function originLabel(change: PendingChange): string | null {
-  const origin = originOf(change)
-  if (origin.kind === 'status') return `Status: ${origin.status}`
-  if (origin.kind === 'rule') {
-    const rule = ruleById(origin.ruleId)
-    return rule ? `Rule: ${ruleSummary(rule)}` : 'Rule'
-  }
-  return null
-}
+const originLabel = (change: PendingChange) => rules.originLabel(originOf(change))
 
 /** Check the connection and, when it's there, diff the queue against fresh state. Only reads. */
 async function check() {

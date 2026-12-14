@@ -89,6 +89,7 @@ Found testing v0.1.0: marks reach Steam only after "Queue enabled" on another pa
 - [x] Guide page: how the app works, section by section (getting started, library, the wheel, triage, play status, rules, the outbox, keys), with cropped pictures of the demo as WebP (`pnpm screenshots` writes them to `public/guide/`); the welcome links to it
 - [x] About page: version, a manual update check, release notes, GitHub and issues; privacy and safety (data folder with a button that opens it, the key in the keychain, who the app talks to, debug mode); license and credits. Guide and About sit in a second group at the bottom of the sidebar
 - [x] Search (Ctrl+K, Nuxt UI's dashboard search): games (opens their details), pages and actions (review changes, sync)
+- [x] Activity and diagnostics ([ADR 0026](adr/0026-local-activity-log-and-scrubbed-diagnostics.md)): what the app did and when (applies with origins, syncs, marks, rules, errors), 90 days; the game details show their last Steam change; "Copy for a bug report" with a scrubbed block; uncaught interface errors become a toast; a GitHub issue form
 
 ## Later
 

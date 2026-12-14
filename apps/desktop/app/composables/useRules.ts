@@ -1,4 +1,4 @@
-import { isComplete, type Automation, type LibraryEntry, type Mark } from '@backlog-exorcist/core'
+import { isComplete, type Automation, type ChangeOrigin, type LibraryEntry, type Mark } from '@backlog-exorcist/core'
 import { kindLabels, markLabels } from '~/lib/labels'
 import { errorMessage, inDesktopApp, steamSync } from '~/lib/services'
 
@@ -68,6 +68,16 @@ export function useRules() {
     },
 
     ruleById: (id: string) => rules.value?.find((r) => r.id === id) ?? null,
+
+    /** "Rule: Games marked Junk → hide", "Status: Playing"; null for changes you made yourself. */
+    originLabel(origin: ChangeOrigin): string | null {
+      if (origin.kind === 'status') return `Status: ${origin.status}`
+      if (origin.kind === 'rule') {
+        const rule = rules.value?.find((r) => r.id === origin.ruleId)
+        return rule ? `Rule: ${ruleSummary(rule)}` : 'A rule (since deleted)'
+      }
+      return null
+    },
 
     /**
      * What marking this game would make the enabled rules do in Steam, for the Keep and Junk buttons:

@@ -6,7 +6,7 @@ import {
   openDataFolder,
   openInSteam,
 } from '@backlog-exorcist/adapters/tauri'
-import { createLibraryService, createSteamSyncService, createSteamWebApi, SteamApiError } from '@backlog-exorcist/core'
+import { createActivityLog, createLibraryService, createSteamSyncService, createSteamWebApi, SteamApiError } from '@backlog-exorcist/core'
 import { isTauri } from '@tauri-apps/api/core'
 import { openUrl } from '@tauri-apps/plugin-opener'
 
@@ -29,16 +29,20 @@ function createTauriServices() {
   const storage = createTauriStorage()
   /** The running Steam client, through Rust (ADR 0004). Reads need Steam in debug mode. */
   const steamClient = createTauriSteamClientBridge()
+  /** What the app did and when, for the Activity page and bug reports. */
+  const activity = createActivityLog({ storage })
   /** The key is added on the Rust side; JS never sees it (ADR 0007). */
   const library = createLibraryService({
     api: createSteamWebApi({ http: createTauriSteamHttpClient(), apiKey: 'transport' }),
     storage,
     bridge: steamClient,
+    activity,
   })
   return {
     library,
+    activity,
     /** Pending changes to Steam's organization (ADR 0012), applied through Rust (ADR 0004): queue, review, apply. */
-    steamSync: createSteamSyncService({ bridge: steamClient, library, storage }),
+    steamSync: createSteamSyncService({ bridge: steamClient, library, storage, activity }),
     apiKeyStore: createTauriApiKeyStore(),
     /** Opens the game's page in the Steam client (steam:// URL built on the Rust side). */
     openGameInSteam: (appId: number) => openInSteam(appId),
@@ -49,7 +53,7 @@ function createTauriServices() {
 
 const services = demoMode ? await (await import('~~/demo/services')).createDemoServices() : createTauriServices()
 
-export const { library, steamSync, apiKeyStore, openGameInSteam, openDataFolder: openAppDataFolder } = services
+export const { library, steamSync, activity: activityLog, apiKeyStore, openGameInSteam, openDataFolder: openAppDataFolder } = services
 
 /** Opens an http(s) link in the default browser; in a plain browser (demo), in a new tab. */
 export function openExternal(url: string): void {

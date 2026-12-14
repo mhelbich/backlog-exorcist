@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import type { GameAchievements, LibraryEntry, Mark } from '@backlog-exorcist/core'
+import { lastSteamChange, type GameAchievements, type LibraryEntry, type Mark } from '@backlog-exorcist/core'
 import type { DropdownMenuItem } from '@nuxt/ui'
-import { kindLabels } from '~/lib/labels'
+import { describeDone, kindLabels } from '~/lib/labels'
 import type { Row } from '~/lib/library-row'
 import { errorMessage, library } from '~/lib/services'
 import { dotClass } from '~/composables/useStatusGroup'
@@ -160,6 +160,26 @@ const collections = computed(() => {
     ...r.pendingAdd.filter((name) => !r.collections.includes(name)).map((name) => ({ name, state: 'add' })),
   ].filter((c) => !statusNames.value.has(c.name))
 })
+// The game's last change applied to Steam, from the activity: "Hidden in Steam on Dec 14 · Rule: …".
+const activity = useActivity()
+const { originLabel } = useRules()
+watch(
+  () => [open.value, props.entry?.game.appId] as const,
+  ([isOpen]) => {
+    if (isOpen) void activity.load()
+  },
+  { immediate: true },
+)
+const lastChangeFormat = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
+const lastChange = computed(() => {
+  const appId = props.entry?.game.appId
+  const found = appId === undefined ? null : lastSteamChange(activity.entries.value, appId)
+  if (!found) return null
+  const what = describeDone(found.change)
+  const origin = originLabel(found.origin)
+  return `${what.charAt(0).toUpperCase()}${what.slice(1)} on ${lastChangeFormat.format(found.at)}${origin ? ` · ${origin}` : ' · by you'}`
+})
+
 const hiddenState = computed(() => {
   const r = props.row
   if (!r) return null
@@ -337,6 +357,11 @@ const hiddenState = computed(() => {
                   <UBadge v-if="hiddenState" color="neutral" variant="subtle" icon="i-lucide-eye-off">{{ hiddenState }}</UBadge>
                   <UBadge v-if="row.shared" color="neutral" variant="subtle" icon="i-lucide-users">Family shared</UBadge>
                 </div>
+                <p v-if="lastChange" class="flex items-center gap-1.5 text-xs text-muted">
+                  <UIcon name="i-lucide-history" class="size-3.5 shrink-0" />
+                  <span>{{ lastChange }}</span>
+                  <ULink to="/activity" class="text-primary">Activity</ULink>
+                </p>
                 <p v-if="entry.store?.publishers.length" class="text-xs text-muted">Published by {{ entry.store.publishers.join(', ') }}</p>
               </section>
             </div>

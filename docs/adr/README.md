@@ -37,6 +37,7 @@ If one part of a decision is built and another isn't, split it into two ADRs rat
 | [0023](0023-rules-apply-continuously.md) | Rules apply continuously; their changes are derived, not queued | Accepted; "additive only" superseded by 0025 |
 | [0024](0024-one-outbox-for-steam-changes.md) | One outbox for Steam changes, reachable from every page; Collections becomes Organize | Accepted |
 | [0025](0025-rules-can-remove-from-a-collection.md) | Rules can remove games from a named collection | Accepted |
+| [0026](0026-local-activity-log-and-scrubbed-diagnostics.md) | A local activity log, and diagnostics scrubbed for bug reports | Accepted |
 
 ## Template
 

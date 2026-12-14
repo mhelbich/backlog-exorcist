@@ -7,6 +7,7 @@
 import {
   accountIdOf,
   asSteamId64,
+  createActivityLog,
   createLibraryService,
   createSteamSyncService,
   OWNERSHIP_FLAG,
@@ -138,8 +139,9 @@ function createBridge(): FakeSteamClientBridge {
 export async function createDemoServices() {
   const storage = new MemoryStorage()
   const bridge = createBridge()
-  const library = createLibraryService({ api, storage, bridge })
-  const steamSync = createSteamSyncService({ bridge, library, storage })
+  const activity = createActivityLog({ storage })
+  const library = createLibraryService({ api, storage, bridge, activity })
+  const steamSync = createSteamSyncService({ bridge, library, storage, activity })
 
   // What a user would have done by now: connected, synced, marked a few games, set up statuses.
   await library.connectProfile(STEAM_ID)
@@ -158,6 +160,7 @@ export async function createDemoServices() {
   return {
     library,
     steamSync,
+    activity,
     apiKeyStore: {
       has: () => Promise.resolve(hasKey),
       set: () => Promise.resolve(void (hasKey = true)),

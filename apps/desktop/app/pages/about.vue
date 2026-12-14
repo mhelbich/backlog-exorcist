@@ -59,7 +59,8 @@ const builtWith = [
             <UButton icon="i-lucide-refresh-cw" color="neutral" variant="outline" :loading="checking" @click="check">Check for updates</UButton>
             <UButton icon="i-lucide-scroll-text" color="neutral" variant="ghost" @click="openExternal(`${REPO}/releases`)">Release notes</UButton>
             <UButton icon="i-lucide-github" color="neutral" variant="ghost" @click="openExternal(REPO)">GitHub</UButton>
-            <UButton icon="i-lucide-bug" color="neutral" variant="ghost" @click="openExternal(`${REPO}/issues`)">Report a problem</UButton>
+            <UButton icon="i-lucide-bug" color="neutral" variant="ghost" @click="openExternal(`${REPO}/issues/new?template=bug.yml`)">Report a problem</UButton>
+            <UButton icon="i-lucide-history" color="neutral" variant="ghost" to="/activity">Activity and diagnostics</UButton>
           </div>
           <p v-if="checkResult" class="text-sm text-muted">{{ checkResult }}</p>
         </div>
