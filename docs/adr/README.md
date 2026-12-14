@@ -39,6 +39,7 @@ If one part of a decision is built and another isn't, split it into two ADRs rat
 | [0025](0025-rules-can-remove-from-a-collection.md) | Rules can remove games from a named collection | Accepted |
 | [0026](0026-local-activity-log-and-scrubbed-diagnostics.md) | A local activity log, and diagnostics scrubbed for bug reports | Accepted |
 | [0027](0027-backups-of-the-users-decisions.md) | Backups of the user's decisions, by hand and daily | Accepted |
+| [0028](0028-end-to-end-tests-against-the-demo.md) | End-to-end tests against the generated demo, in CI | Accepted |
 
 ## Template
 

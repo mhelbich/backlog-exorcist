@@ -1,17 +1,21 @@
-# Lint, typecheck and tests on every push and pull request; the Rust tests on Windows,
-# the one platform releases are built for (ADR 0021).
+# Lint, typecheck and tests on every push to main and every pull request; the Rust tests on
+# Windows, the one platform releases are built for (ADR 0021); the end-to-end tests against the demo.
+# A newer push cancels the run it replaces; commits that only touch docs don't run it.
 name: CI
 
 on:
   push:
     branches: [main]
+    paths-ignore: ['docs/**', 'README.md', 'CLAUDE.md']
   pull_request:
+    paths-ignore: ['docs/**', 'README.md', 'CLAUDE.md']
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # One run per pull request or branch: a newer push replaces the running one.
+  group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -48,3 +52,30 @@ jobs:
       # The Rust build embeds the generated frontend (tauri.conf.json, frontendDist).
       - run: pnpm --filter @backlog-exorcist/desktop generate
       - run: pnpm test:rust
+
+  e2e:
+    name: End-to-end (demo, Chrome)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          cache: true
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - run: pnpm install --frozen-lockfile
+      # The demo build (no Steam, no key) and the installed Chrome; nothing is downloaded.
+      - run: pnpm e2e
+        env:
+          BX_BROWSER: chrome
+      - name: Report and traces of failed tests
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-report
+          path: |
+            apps/desktop/playwright-report/
+            apps/desktop/test-results/
+          retention-days: 14

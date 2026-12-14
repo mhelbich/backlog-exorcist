@@ -17,6 +17,7 @@
     "bx": "pnpm --filter @backlog-exorcist/cli bx",
     "desktop": "pnpm --filter @backlog-exorcist/desktop tauri dev",
     "screenshots": "pnpm --filter @backlog-exorcist/desktop screenshots",
+    "e2e": "pnpm --filter @backlog-exorcist/desktop e2e",
     "demo": "pnpm --filter @backlog-exorcist/desktop demo",
     "desktop:build": "pnpm --filter @backlog-exorcist/desktop tauri build",
     "desktop:build:linux": "docker build -f docker/linux-build.Dockerfile --target export --output type=local,dest=dist/linux .",

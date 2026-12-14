@@ -29,7 +29,8 @@ export default defineNuxtConfig({
   devServer: { host: '127.0.0.1', port: 3210 },
   ignore: ['**/src-tauri/**'],
   // The demo builds into its own folder, so it runs next to `pnpm desktop` without touching its .nuxt.
-  ...(process.env['BX_DEMO'] === '1' ? { buildDir: '.nuxt-demo' } : {}),
+  // A generated demo (the e2e tests) goes to .output-demo, never into the .output Tauri packages.
+  ...(process.env['BX_DEMO'] === '1' ? { buildDir: '.nuxt-demo', nitro: { output: { dir: '.output-demo' } } } : {}),
   vite: {
     clearScreen: false,
     envPrefix: ['VITE_', 'TAURI_ENV_*'],

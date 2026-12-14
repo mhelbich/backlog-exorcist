@@ -1,6 +1,9 @@
 node_modules/
 dist/
 .output/
+.output-demo/
+playwright-report/
+test-results/
 .nuxt/
 .nuxt-demo/
 coverage/

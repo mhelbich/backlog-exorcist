@@ -10,9 +10,11 @@
     "demo": "nuxt dev --port 3211 --dotenv demo/demo.env",
     "generate": "nuxt generate",
     "postinstall": "nuxt prepare",
-    "typecheck": "nuxt typecheck && tsc -p demo",
+    "typecheck": "nuxt typecheck && tsc -p demo && tsc -p e2e",
     "demo:capture": "node --env-file-if-exists=../../.env demo/capture.ts",
     "screenshots": "node demo/screenshots.ts",
+    "e2e:build": "nuxt generate --dotenv demo/demo.env",
+    "e2e": "pnpm e2e:build && playwright test -c e2e",
     "tauri": "tauri"
   },
   "dependencies": {
@@ -33,6 +35,7 @@
     "tailwindcss": "^4.3.5"
   },
   "devDependencies": {
+    "@playwright/test": "~1.65.2",
     "@tauri-apps/cli": "^2.13.0",
     "playwright-core": "~1.65.2",
     "typescript": "~6.0.3",
