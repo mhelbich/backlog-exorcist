@@ -24,7 +24,8 @@ pnpm screenshots                # docs/screenshots/ and the guide's pictures (pu
 pnpm desktop:build              # release build and installers for this OS (no updater files; CI makes those)
 pnpm desktop:build:linux        # AppImage + deb via Docker, output in dist/linux/
 pnpm test:rust                  # cargo test for src-tauri (not part of pnpm check / Docker; needs `pnpm --filter @backlog-exorcist/desktop generate` once)
-pnpm version:set 0.2.0          # the app version in apps/desktop/package.json, Cargo.toml and Cargo.lock
+pnpm version:set 0.2.0          # the app version in apps/desktop/package.json, Cargo.toml and Cargo.lock; dates its CHANGELOG.md section
+node scripts/changelog.ts notes 0.2.0   # a version's release notes, as the release workflow takes them
 pnpm --filter @backlog-exorcist/desktop demo:capture   # refresh the demo's store data (needs the key)
 # live read-only check against Steam in debug mode (from apps/desktop/src-tauri):
 # cargo test steam_client -- --ignored --nocapture
@@ -32,7 +33,7 @@ pnpm --filter @backlog-exorcist/desktop demo:capture   # refresh the demo's stor
 
 `pnpm bx` and `demo:capture` need `STEAM_API_KEY` in `.env`; `pnpm bx` stores data as JSON in `./data/`. Both are gitignored.
 
-Releases ([ADR 0021](docs/adr/0021-windows-releases-from-tags.md)): `pnpm version:set X.Y.Z`, commit, push tag `vX.Y.Z`. `.github/workflows/release.yml` checks the tag against the version, runs the checks and builds the NSIS installer and updater files into a draft release. `ci.yml` runs `pnpm check` and the Rust tests on every push and PR.
+Releases ([ADR 0021](docs/adr/0021-windows-releases-from-tags.md)): write the version's section in `CHANGELOG.md` (for users: what changed for them), `pnpm version:set X.Y.Z`, commit, push tag `vX.Y.Z`. `.github/workflows/release.yml` checks the tag against the version, takes the CHANGELOG section as the release text (and fails without one), runs the checks and builds the NSIS installer and updater files into a draft release. The About page shows the same notes, bundled at build time (`nuxt.config.ts`, `ReleaseNotes.vue`). `ci.yml` runs `pnpm check` and the Rust tests on every push and PR.
 
 ## Architecture
 

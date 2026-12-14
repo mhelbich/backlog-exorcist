@@ -91,6 +91,7 @@ Found testing v0.1.0: marks reach Steam only after "Queue enabled" on another pa
 - [x] Search (Ctrl+K, Nuxt UI's dashboard search): games (opens their details), pages and actions (review changes, sync)
 - [x] Activity and diagnostics ([ADR 0026](adr/0026-local-activity-log-and-scrubbed-diagnostics.md)): what the app did and when (applies with origins, syncs, marks, rules, errors), 90 days; the game details show their last Steam change; "Copy for a bug report" with a scrubbed block; uncaught interface errors become a toast; a GitHub issue form
 - [x] Backup and import ([ADR 0027](adr/0027-backups-of-the-users-decisions.md)): marks, status group, rules and exceptions, pending changes, profile and theme in one JSON file through the system dialogs; import replaces after a preview; a daily copy in `data/backups/` when something changed, the newest seven
+- [x] Release notes: `CHANGELOG.md` is the one source; About shows "What's new" for the installed version with earlier ones folded, the release workflow uses the section as the release text and fails without one, `pnpm version:set` dates it
 
 ## Later
 

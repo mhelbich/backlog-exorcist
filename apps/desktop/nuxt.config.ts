@@ -1,6 +1,9 @@
 import { readFileSync } from 'node:fs'
+import { parseChangelog } from '../../scripts/changelog'
 
 const { version } = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string }
+// Release notes for the About page, parsed at build time (the section texts aren't needed there).
+const changelog = parseChangelog(readFileSync(new URL('../../CHANGELOG.md', import.meta.url), 'utf8')).map(({ version, date, groups }) => ({ version, date, groups }))
 
 // Client-only SPA for Tauri (ADR 0001): no SSR, no server routes; `nuxt generate` emits static files.
 export default defineNuxtConfig({
@@ -33,6 +36,10 @@ export default defineNuxtConfig({
     server: { strictPort: true },
     // Demo mode (demo/services.ts): BX_DEMO=1 at build time; the demo code is dropped otherwise.
     // The app version for the About page, from package.json (ADR 0021).
-    define: { __BX_DEMO__: JSON.stringify(process.env['BX_DEMO'] === '1'), __BX_VERSION__: JSON.stringify(version) },
+    define: {
+      __BX_DEMO__: JSON.stringify(process.env['BX_DEMO'] === '1'),
+      __BX_VERSION__: JSON.stringify(version),
+      __BX_CHANGELOG__: JSON.stringify(changelog),
+    },
   },
 })

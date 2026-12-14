@@ -55,7 +55,7 @@ pnpm screenshots    # regenerate docs/screenshots/ from the demo
 
 How the code is organized, every command and the rules that are easy to break are in [CLAUDE.md](CLAUDE.md). Plans are in the [roadmap](docs/roadmap.md), decisions in [docs/adr/](docs/adr/README.md), and what we found out about Steam's APIs and client in [docs/steam-integration.md](docs/steam-integration.md).
 
-Releases: `pnpm version:set X.Y.Z`, commit, then push a tag `vX.Y.Z`. GitHub Actions builds the installer into a draft release ([ADR 0021](docs/adr/0021-windows-releases-from-tags.md)).
+Releases: add the version's notes to [CHANGELOG.md](CHANGELOG.md), `pnpm version:set X.Y.Z`, commit, then push a tag `vX.Y.Z`. GitHub Actions builds the installer into a draft release ([ADR 0021](docs/adr/0021-windows-releases-from-tags.md)).
 
 ## License
 

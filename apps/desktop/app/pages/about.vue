@@ -66,6 +66,8 @@ const builtWith = [
         </div>
       </UCard>
 
+      <ReleaseNotes />
+
       <UCard>
         <template #header>
           <h2 class="font-semibold">Privacy and safety</h2>

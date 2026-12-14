@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  dateChangelog,
   readCargoLockVersion,
   readCargoTomlVersion,
   readPackageVersion,
@@ -51,6 +52,13 @@ describe('version', () => {
   it('works with Windows line endings', () => {
     const crlf = lock.replaceAll('\n', '\r\n')
     expect(readCargoLockVersion(setCargoLockVersion(crlf, '1.0.0'))).toBe('1.0.0')
+  })
+
+  it('dates the changelog section of the version and leaves the rest', () => {
+    const text = '# Changelog\n\n## 0.2.0 - unreleased\n\n- New.\n\n## 0.1.0 - 2026-12-11\n'
+    expect(dateChangelog(text, '0.2.0', '2026-12-14')).toContain('## 0.2.0 - 2026-12-14\n')
+    expect(dateChangelog(text, '0.1.0', '2026-12-14')).toBe(text)
+    expect(dateChangelog(text, '0.2', '2026-12-14')).toBe(text)
   })
 
   it('reads versions from tags and rejects other refs', () => {

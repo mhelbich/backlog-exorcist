@@ -1,7 +1,8 @@
 # A tag vX.Y.Z builds the Windows installer and the updater files into a draft GitHub Release
 # (ADR 0021, ADR 0022). Publish the draft after installing it once.
 #
-#   pnpm version:set 0.2.0 && git commit -am "chore: v0.2.0" && git tag v0.2.0 && git push --follow-tags
+#   pnpm version:set 0.2.0 (also dates its CHANGELOG.md section) && git commit -am "chore: v0.2.0"
+#   git tag v0.2.0 && git push && git push origin v0.2.0
 name: Release
 
 on:
@@ -33,6 +34,16 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Tag matches the app version
         run: pnpm version:check ${{ github.ref_name }}
+      # The release text is this version's section of CHANGELOG.md; without one, the release fails.
+      - name: Release notes from CHANGELOG.md
+        id: notes
+        shell: bash
+        run: |
+          {
+            echo 'body<<CHANGELOG_EOF'
+            node scripts/changelog.ts notes "${{ github.ref_name }}"
+            echo 'CHANGELOG_EOF'
+          } >> "$GITHUB_OUTPUT"
       - run: pnpm check
       - run: pnpm --filter @backlog-exorcist/desktop generate
       - run: pnpm test:rust
@@ -49,5 +60,5 @@ jobs:
           tagName: ${{ github.ref_name }}
           releaseName: Backlog Exorcist ${{ github.ref_name }}
           releaseDraft: true
-          generateReleaseNotes: true
+          releaseBody: ${{ steps.notes.outputs.body }}
           updaterJsonPreferNsis: true

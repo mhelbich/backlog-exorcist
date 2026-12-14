@@ -1,7 +1,7 @@
 // The app version lives in apps/desktop/package.json (tauri.conf.json reads it from there, ADR 0021).
 // Cargo.toml and Cargo.lock carry it too; this script keeps them in step.
 //
-//   pnpm version:set 0.2.0     set it everywhere
+//   pnpm version:set 0.2.0     set it everywhere, and date its CHANGELOG.md section ("unreleased" → today)
 //   pnpm version:check v0.2.0  fail unless the tag and every file agree (used by the release workflow)
 import { readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -36,6 +36,18 @@ export function setCargoLockVersion(lock: string, version: string): string {
   return replaceOnce(lock, new RegExp(`^(name = "${CRATE}"\\r?\\nversion = )"[^"]*"`, 'm'), `$1"${version}"`, 'Cargo.lock entry')
 }
 
+/**
+ * Dates the version's CHANGELOG.md section: "## 0.2.0 - unreleased" becomes "## 0.2.0 - 2026-12-14".
+ * Returns the text unchanged when there's no undated section for it.
+ */
+export function dateChangelog(changelog: string, version: string, date: string): string {
+  const heading = `## ${version} - unreleased`
+  return changelog
+    .split('\n')
+    .map((line) => (line.trimEnd() === heading ? `## ${version} - ${date}` : line))
+    .join('\n')
+}
+
 /** `v1.2.3` → `1.2.3`; throws on anything that isn't a version tag. */
 export function versionFromTag(tag: string): string {
   const version = tag.replace(/^refs\/tags\//, '').replace(/^v/, '')
@@ -58,6 +70,7 @@ const files = {
   package: fileURLToPath(new URL('../apps/desktop/package.json', import.meta.url)),
   cargoToml: fileURLToPath(new URL('../apps/desktop/src-tauri/Cargo.toml', import.meta.url)),
   cargoLock: fileURLToPath(new URL('../apps/desktop/src-tauri/Cargo.lock', import.meta.url)),
+  changelog: fileURLToPath(new URL('../CHANGELOG.md', import.meta.url)),
 }
 
 function versions(): Record<string, string> {
@@ -77,6 +90,16 @@ function set(version: string): void {
   edit(files.cargoToml, setCargoTomlVersion)
   edit(files.cargoLock, setCargoLockVersion)
   console.log(`Version set to ${version}.`)
+
+  const changelog = readFileSync(files.changelog, 'utf8')
+  const today = new Date().toISOString().slice(0, 10)
+  const dated = dateChangelog(changelog, version, today)
+  if (dated !== changelog) {
+    writeFileSync(files.changelog, dated)
+    console.log(`CHANGELOG.md: ${version} dated ${today}.`)
+  } else if (!changelog.split('\n').some((line) => line.startsWith(`## ${version} - `))) {
+    console.warn(`CHANGELOG.md has no section for ${version} yet: the release workflow needs one.`)
+  }
 }
 
 function check(tag: string | undefined): void {
