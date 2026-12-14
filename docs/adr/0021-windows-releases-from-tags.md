@@ -1,6 +1,6 @@
 # 0021. Windows releases from tags in GitHub Actions; Linux stays a local Docker build
 
-- Status: Proposed
+- Status: Accepted (v0.1.0, v0.2.0 and v0.2.1 released this way, 2026-12-11 to 2026-12-14)
 - Date: 2026-12-11
 - Deciders: Matthias
 - Supersedes: [0010](0010-release-builds.md)
@@ -28,5 +28,7 @@
 - [ADR 0009](0009-docker-for-checks.md) stays: Docker for local Linux checks, CI runs the same commands natively.
 
 ## Action items
-- [ ] `ci.yml` and `release.yml`, Dependabot for npm, Cargo and Actions ([roadmap](../roadmap.md#release))
-- [ ] First release v0.1.0, installed from the draft before publishing
+- [x] `ci.yml` and `release.yml`, Dependabot for npm, Cargo and Actions ([roadmap](../roadmap.md#release-done))
+- [x] First release v0.1.0, installed from the draft before publishing
+
+Since then the release text comes from `CHANGELOG.md` and CI runs end-to-end tests too ([ADR 0028](0028-end-to-end-tests-against-the-demo.md)).

@@ -38,7 +38,7 @@ Decided in [ADR 0012](adr/0012-steam-is-the-source-of-truth-for-organization.md)
 - [x] Restart Steam in debug mode and back from the Steam page ([ADR 0013](adr/0013-app-restarts-steam-for-debug-mode.md)): closes Steam with `-shutdown`, starts it with or without `-cef-enable-debugging`, waits until the client is ready. Verified on Windows; built for Linux but not verified there yet. The manual steps stay as a fallback.
 - [x] Storage reassessed ([ADR 0011](adr/0011-desktop-storage.md#reassessment-2026-12-06)): JSON files stay through slice 3; `kv_get` returns raw bytes, which made reads up to 4.5 times faster. SQLite only when a real library loads slower than about 200 ms, a feature needs history, or one value passes about 10 MB.
 
-## Slice 3: enrichment, scoring, triage
+## Slice 3: enrichment, scoring, triage (done; follow-ups under Next)
 
 - [x] Library table virtualization (found in the storage reassessment): `UTable`'s `virtualize` renders only the rows in view, with fixed column widths so they don't jump while scrolling. On a 12x library (6,036 rows) the page opens in about 0.5 s instead of 12 s, clearing a search takes 0.13 s instead of 11.8 s, and scrolling stays at about 60 fps.
 - [x] Store data enrichment: tags, categories, review summary, developers, publishers, release date and short description per app from GetItems, plus tag and category names (`store.details.v1`, `store.names.v1`, separate from the snapshot). Fetched in the background after loading, Refresh and Read from Steam, only for apps without data or with data older than 7 days: 685 apps in 14 requests, a few seconds. The library shows the top tags under each name, a sortable Reviews column and a tag filter; `pnpm bx enrich` does the same from the CLI.
@@ -52,15 +52,11 @@ Decided in [ADR 0012](adr/0012-steam-is-the-source-of-truth-for-organization.md)
 - [x] How obtained and prices: an Obtained column and filter (paid, claimed free, free to play, Family Sharing) from the client's license flags, checked in the background after a Steam read (`steam.ownership.v1`); a Price column with today's store price and discount for the store country Steam reports; the toolbar adds what the shown games would cost today at regular prices, giveaways, free games and Family Sharing left out. Store, key and gift purchases look the same in the flags; what was paid would need the purchase history.
 - [x] Delisted games: the store's `unlisted` flag and apps it no longer knows mark games as no longer in the store (an icon by the name, a view under More, "Delisted" in the Price column and the details, a Steam store filter); 74 games on the developer's library. Games only blocked in the store country aren't delisted: their tags and reviews come from the US store, and the Price column says "Not sold here" (25 games).
 - [x] Filters pick several values: checkbox groups in the filter panel (one of the checked options within a group, all groups together), collections and tags as multi-select menus. Nested selects are gone: Reka's Select is modal and turned off pointer events on the panel while open.
-- Status, next: suggest Playing from recent playtime and Completed from 100% achievements (as automation conditions, reviewed before anything is queued)
-- Achievements, next: skip single achievements so a game counts as done, an automation condition on 100%
 - [x] Junk likelihood ([ADR 0018](adr/0018-explainable-junk-score.md)): a score from weighted signals with a reason each (how it was obtained, the store, reviews, achievement farms, playtime), tuned on the developer's library ([findings](steam-integration.md#junk-score-tuned-2026-12-08)). No column: a filter group, a toolbar button that sorts most likely junk first, and the reasons in the game details. A suggestion only; marked games have none.
-- Junk likelihood, next: check the bands against the first 30 to 50 marks
 - [x] Triage: a Triage button in the library goes through the shown games without a mark in the details panel, most likely junk first, so the play status, Steam menu and achievements are right there. Progress on top, keys at the bottom: ← Junk, → Keep, ↓ skip, ↑ undo, O to open in Steam, Esc to end; the panel's Keep and Junk buttons count too. Locked while it runs; a summary at the end can continue or undo. The deck is fixed when it starts; marks are written one after another. A separate full-screen card was tried first and dropped: it showed the same as the details. Number keys for the play status were left out.
 - [x] Details show what a game looks like: the store's trailer previews and screenshots, one large with thumbnails below; when the window has room, the gallery sits beside the panel, over the dimmed library. The panel can be resized from its left edge (remembered; a double click resets it). Scrollbars app-wide are thin, rounded and without a track.
-- Details, maybe: full trailers with sound (DASH/HLS only; needs a player library such as hls.js)
 
-## Release
+## Release (done)
 
 Decided in [ADR 0019](adr/0019-gpl-3-license.md) to [ADR 0022](adr/0022-updater-and-unsigned-windows-builds.md).
 
@@ -70,9 +66,9 @@ Decided in [ADR 0019](adr/0019-gpl-3-license.md) to [ADR 0022](adr/0022-updater-
 - [x] Demo mode with seed data and a screenshot script for the README: `pnpm demo` runs the app in a browser with a made-up library of real games (store data captured once by `pnpm --filter @backlog-exorcist/desktop demo:capture`), `pnpm screenshots` writes `docs/screenshots/`
 - [x] README for users (features, screenshots, install, SmartScreen, privacy), CLAUDE.md trimmed
 - [x] GitHub Actions: checks on push and PR, a draft release from a `v*` tag, Dependabot
-- [ ] v0.1.0: installed from the draft, then published
+- [x] v0.1.0 released 2026-12-11; v0.2.0 (slice 4, help and navigation) and v0.2.1 (the name "Backlog Exorcist" in Windows) 2026-12-14. The updater went from 0.1.0 to 0.2.0 and 0.2.0 to 0.2.1. Release notes: [CHANGELOG.md](../CHANGELOG.md)
 
-## Slice 4: one flow from triage to Steam
+## Slice 4: one flow from triage to Steam (done, v0.2.0)
 
 Found testing v0.1.0: marks reach Steam only after "Queue enabled" on another page, while status changes queue at once, and the review is a page of its own. Decided in [ADR 0023](adr/0023-rules-apply-continuously.md) and [ADR 0024](adr/0024-one-outbox-for-steam-changes.md).
 
@@ -82,9 +78,9 @@ Found testing v0.1.0: marks reach Steam only after "Queue enabled" on another pa
 - [x] Triage and details show what a mark will do in Steam (a Steam icon on Keep and Junk, the details in a tooltip)
 - [x] Rules can also remove games from a named collection, not from a play status ([ADR 0025](adr/0025-rules-can-remove-from-a-collection.md)): "Junk → hide, remove from "Games"" mirrors "Keep → unhide, add to "Games""
 - [x] Demo, screenshots and README; the triage summary offers the review
-- [ ] Release notes for the next version: the junk rule now shows its hides as pending right away
+- [x] Release notes for v0.2.0: the junk rule now shows its hides as pending right away
 
-## Help and navigation
+## Help and navigation (done, v0.2.0)
 
 - [x] Guide page: how the app works, section by section (getting started, library, the wheel, triage, play status, rules, the outbox, keys), with cropped pictures of the demo as WebP (`pnpm screenshots` writes them to `public/guide/`); the welcome links to it
 - [x] About page: version, a manual update check, release notes, GitHub and issues; privacy and safety (data folder with a button that opens it, the key in the keychain, who the app talks to, debug mode); license and credits. Guide and About sit in a second group at the bottom of the sidebar
@@ -93,6 +89,16 @@ Found testing v0.1.0: marks reach Steam only after "Queue enabled" on another pa
 - [x] Backup and import ([ADR 0027](adr/0027-backups-of-the-users-decisions.md)): marks, status group, rules and exceptions, pending changes, profile and theme in one JSON file through the system dialogs; import replaces after a preview; a daily copy in `data/backups/` when something changed, the newest seven
 - [x] Release notes: `CHANGELOG.md` is the one source; About shows "What's new" for the installed version with earlier ones folded, the release workflow uses the section as the release text and fails without one, `pnpm version:set` dates it
 - [x] End-to-end tests ([ADR 0028](adr/0028-end-to-end-tests-against-the-demo.md)): Playwright against the generated demo in CI on every push and PR (library, rules and the outbox through apply, exceptions, removing from a collection, triage, search, every page), failing on page errors
+
+## Next
+
+Open follow-ups, roughly in order of how much they'd help:
+
+- Status suggestions: Playing from recent playtime, Completed from 100% achievements, as rule conditions (reviewed in the outbox like any rule change)
+- Achievements: skip single achievements so a game counts as done; a rule condition on 100%
+- Junk likelihood: check the bands against the first 30 to 50 real marks ([ADR 0018](adr/0018-explainable-junk-score.md))
+- Without an API key: the library and achievements from the Steam client, which the spike showed has everything ([findings](steam-integration.md#achievements-from-the-client-checked-2026-12-14)); only worth it for people who don't want a key
+- Details: full trailers with sound (DASH/HLS only; needs a player library such as hls.js)
 
 ## Later
 

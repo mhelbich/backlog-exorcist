@@ -1,6 +1,6 @@
 # 0012. Steam is the source of truth for organization; the app edits it with pending changes
 
-- Status: Proposed; point 5 (marks) superseded in part by [ADR 0017](0017-verdict-marks-and-a-status-group.md); point 4 (running automations adds pending changes) superseded by [ADR 0023](0023-rules-apply-continuously.md); "removals never from an automation" superseded by [ADR 0025](0025-rules-can-remove-from-a-collection.md)
+- Status: Accepted (built in slice 2, 2026-12-05 to 2026-12-06); point 5 (marks) superseded in part by [ADR 0017](0017-verdict-marks-and-a-status-group.md); point 4 (running automations adds pending changes) superseded by [ADR 0023](0023-rules-apply-continuously.md); "removals never from an automation" superseded by [ADR 0025](0025-rules-can-remove-from-a-collection.md)
 - Date: 2026-12-05
 - Deciders: Matthias
 
@@ -10,7 +10,7 @@ The first version of the Steam client bridge ([0004](0004-write-via-steam-client
 - **Triage:** "is this game worth my time?" One answer per game: the marks (keep, junk, play next, completed). Junk scoring and the planned card triage mode build on them.
 - **Organization:** "where does this app belong, and do I want to see it?" Collections overlap (Coop, Single Player, a friend's name), and hiding isn't only for junk. Playtests, test servers, dedicated servers and SDKs aren't junk, but the user wants them in their own collection or out of sight.
 
-Findings from the client (details in [steam-integration.md](../steam-integration.md#app-overviews)):
+Findings from the client (details in [steam-integration.md](../steam-integration.md#steam-client-devtools)):
 - The client knows 677 apps for this account; `GetOwnedGames` returns 408. The difference is mostly tools (dedicated servers, SDKs, benchmarks), which the Web API never lists.
 - Every app overview carries a type (`app_type`: game, tool, demo, beta/playtest, soundtrack, ...), the parent game for playtests and servers, the purchase time, review scores and the size on disk.
 - Ended playtests are listed by `GetOwnedGames` but not by the Steam library: the client knows them by ID, but they appear nowhere, not even in search. Hiding them or sorting them into collections is pointless, and they shouldn't land in triage as junk.
@@ -45,7 +45,7 @@ The Web API stays the baseline for the library ([0003](0003-read-library-via-ste
 - Purchase times and review scores from the client feed junk scoring without extra requests (for example, many games bought at the same second point to a bundle).
 
 ## Action items
-- [x] Spike: `RemoveApps`, renaming a collection, `appStore.allApps`, what overviews say about apps missing from the library ([roadmap](../roadmap.md#slice-2-organize-the-library-through-the-steam-client))
+- [x] Spike: `RemoveApps`, renaming a collection, `appStore.allApps`, what overviews say about apps missing from the library ([roadmap](../roadmap.md#slice-2-organize-the-library-through-the-steam-client-done))
 - [x] Client snapshot, stored and shown in the library table (read only)
 - [x] Pending changes, bulk actions in the table, review-and-apply page
 - [x] Collections management (create, rename, delete), see [0014](0014-collection-edits-refer-to-steam-ids.md)
