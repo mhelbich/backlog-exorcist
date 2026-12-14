@@ -341,11 +341,12 @@ export function parseOwnedGames(body: unknown): OwnedGame[] {
   if (response === null || typeof response !== 'object') throw invalid('GetOwnedGames', 'missing response object')
 
   const games = field(response, 'games')
-  // A private "game details" setting yields `{"response":{}}` with HTTP 200.
+  // `{"response":{}}` with HTTP 200: private "Game details", seen with a key from another account.
+  // The owner's own key gets the games even when they're private (checked 2026-12-14).
   if (games === undefined) {
     throw new SteamApiError(
       'private-profile',
-      'Steam returned no games. Set "Game details" to Public in your Steam privacy settings.',
+      'Steam returned no games for this profile. Use an API key from the same Steam account as the profile, or set "Game details" to Public in its privacy settings.',
     )
   }
   if (!Array.isArray(games)) throw invalid('GetOwnedGames', 'games is not an array')

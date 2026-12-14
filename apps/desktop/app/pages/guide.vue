@@ -60,7 +60,10 @@ const keys = [
                 <strong>An API key.</strong> Get a Steam Web API key (any domain name works) and save it under
                 <NuxtLink to="/settings" class="text-primary">Settings</NuxtLink>. It goes into the OS keychain.
               </li>
-              <li><strong>Your profile.</strong> Paste your profile URL or SteamID. Your game details need to be public in Steam.</li>
+              <li>
+                <strong>Your profile.</strong> Paste your profile URL or SteamID, of the same account the key belongs to. Your
+                game details can stay private: Steam shares them with your own key.
+              </li>
               <li><strong>Sync.</strong> Your games load from Steam; store data, achievements and the rest fill in in the background.</li>
               <li>
                 <strong>Steam in debug mode, for organizing.</strong> Hidden games, collections and every change go through the

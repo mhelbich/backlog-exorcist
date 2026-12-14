@@ -103,7 +103,7 @@ async function loadLibrary() {
         </template>
         <div class="flex flex-col gap-3">
           <p class="text-sm text-muted">
-            Profile URL, custom URL name or SteamID64. "Game details" must be public in your Steam privacy settings.
+            Profile URL, custom URL name or SteamID64 of the account the API key belongs to. Your game details can stay private: Steam shares them with your own key.
           </p>
           <form class="flex gap-2" @submit.prevent="connect">
             <UInput

@@ -31,7 +31,7 @@ Linux and macOS aren't released yet. Linux builds from source (see below) but is
 ## Getting started
 
 1. **A Steam Web API key.** Get one at <https://steamcommunity.com/dev/apikey> (any domain name works) and save it under **Settings**. It's kept in the Windows Credential Manager, and the app's interface never sees it again.
-2. **Your profile.** Paste your profile URL, custom URL name or SteamID64 under **Settings**. Your game details must be public in Steam's privacy settings.
+2. **Your profile.** Paste your profile URL, custom URL name or SteamID64 under **Settings**, of the account the key belongs to. Your game details can stay private: Steam shares them with your own key.
 3. **Sync.** The library loads from the Web API. Store data, achievements and the rest fill in in the background.
 4. **Steam in debug mode, for organizing.** Hidden status, collections, how games were obtained and every change to Steam go through the running Steam client. **Steam** in the sidebar opens the outbox, which restarts Steam in debug mode and back with one click each.
 

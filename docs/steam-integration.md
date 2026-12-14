@@ -6,7 +6,7 @@ What's known about getting data into and out of Steam. Decisions based on these 
 
 | Endpoint | Used for | Notes |
 |---|---|---|
-| `IPlayerService/GetOwnedGames/v1` | Owned games and playtime | Needs `include_appinfo=1` for names and icons. With private "Game details", it returns HTTP 200 with `{"response":{}}`. |
+| `IPlayerService/GetOwnedGames/v1` | Owned games and playtime | Needs `include_appinfo=1` for names and icons. With private "Game details" and a key from another account, it returns HTTP 200 with `{"response":{}}`; the owner's own key gets the full list even when they're private (checked 2026-12-14, also for `GetUserAchievements` and `GetPlayerAchievements`). |
 | `ISteamUser/ResolveVanityURL/v1` | Custom URL name to SteamID64 | `success: 1` = found, `42` = no match |
 | `IStoreBrowseService/GetItems/v1` | Image URLs, and store data: tags, categories, reviews, basic info, release date | No key needed. Takes `input_json` with up to 50 app IDs per request here. `include_assets` returns `asset_url_format` plus hashed file names. `include_tag_count: 20` returns `tags` (`tagid`, `weight`, sorted by weight); `include_basic_info` returns `categories` (player, feature and controller category IDs), `basic_info` (developers, publishers, `short_description`) and `is_free`; `include_reviews` returns `reviews.summary_filtered` (`review_count`, `percent_positive`, `review_score` 1 to 9, `review_score_label`); `include_release` returns `release.steam_release_date`. About 2.5 KB per app. **Apps the store doesn't know come back with `success: 15` and `appid: 0`**: key the answer by `id`. |
 | `IStoreService/GetTagList/v1` | Tag names | No key needed. `language=english`; 446 tags (2026-12-06), with a `version_hash`. |
@@ -64,6 +64,15 @@ Unofficial, used for writes ([ADR 0004](adr/0004-write-via-steam-client-devtools
 
 **Security**
 - While debug mode is on, any local process can script the logged-in client, including the store session. So can any web page that learns the target ID. Enable it only to apply changes, then restart Steam without the flag.
+
+## Achievements from the client (checked 2026-12-14)
+
+A spike for reading the library without the Web API (no key). In `SharedJSContext`, read only:
+
+- `appAchievementProgressCache.m_achievementProgress.mapCache` (a MobX map, read with `.entries()`): one entry per owned game, already loaded, no request. Fields: `unlocked`, `total`, `percentage`, `all_unlocked`, `groups_completed_base` / `groups_total_base`, `groups_completed_dlc` / `groups_total_dlc`, `base_game_total`, `cache_time`, `vetted`. 506 entries on the developer's library, 402 with achievements (the same count as through the Web API).
+- `SteamClient.Apps.GetMyAchievementsForApp(String(appId))`: `{ result, data: { rgAchievements } }`, `result` 1 with a list, 2 for a game without achievements. Per achievement: `strID` (the API name, joins with `internal_name` from `GetGameAchievements`), `strName`, `strDescription`, `bAchieved`, `rtUnlocked` (Unix seconds), `strImage`, `bHidden`, `flMinProgress` / `flCurrentProgress` / `flMaxProgress`. No set (group) per achievement and no global share: those come from the keyless schema. About 240 ms per game (40 games, 2,716 achievements in 9.6 s).
+- **Games marked private work**: 13 on the developer's library, full lists, where `GetPlayerAchievements` answers 403.
+- Not built: with the owner's key the Web API isn't blocked by private game details, so this is only needed for using the app without an API key.
 
 ## Fallback: cloud storage file
 
