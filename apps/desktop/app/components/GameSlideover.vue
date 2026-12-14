@@ -196,7 +196,7 @@ const hiddenState = computed(() => {
         <slot name="top" />
         <!-- Keyed by game, so the next one starts at the top of the panel. -->
         <div v-if="entry && row" :key="entry.game.appId" class="flex min-h-0 flex-1 flex-col">
-          <!-- Hero: the game's library art with its logo, or the name when there's no logo. -->
+          <!-- Hero: the game's library art with its logo, the name and subtitle below it as text. -->
           <GameHero :entry="entry" :subtitle="subtitle">
             <UButton
               icon="i-lucide-x"

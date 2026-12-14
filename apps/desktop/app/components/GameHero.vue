@@ -3,14 +3,16 @@ import type { GameLogo, LibraryEntry, LogoPin } from '@backlog-exorcist/core'
 import { library } from '~/lib/services'
 
 /**
- * A game's library hero art with its logo placed like Steam places it, or the name when there's
- * no logo, at the top of the game details. The default slot sits on top of the art
- * (a close button, say).
+ * A game's library hero art with its logo placed like Steam places it, at the top of the game
+ * details, and the name and subtitle as text below it. The layout is the same with or without a
+ * logo: the logo only fades in over the art once it has loaded, so nothing moves. The name stays
+ * as text because logos are often hard to read and can't be selected. The default slot sits on
+ * top of the art (a close button, say).
  */
 const props = withDefaults(defineProps<{ entry: LibraryEntry; subtitle?: string }>(), { subtitle: '' })
 
-// Stored logos show right away; a missing one is looked up in the Steam client when it runs in
-// debug mode, else the name shows.
+// Stored logos come right away; a missing one is looked up in the Steam client when it runs in
+// debug mode. Without one, the art shows alone.
 const logo = ref<GameLogo | null>(null)
 const logoShown = ref(false)
 /** Box and image alignment per pin; literal classes, so Tailwind sees them. */
@@ -54,35 +56,24 @@ function onHeroError() {
   <div class="flex shrink-0 flex-col">
     <div class="relative h-52 overflow-hidden bg-elevated">
       <img v-if="heroSrc" :src="heroSrc" alt="" class="size-full object-cover" @error="onHeroError">
-      <div
-        class="absolute inset-0"
-        :style="{
-          background: logoShown
-            ? 'linear-gradient(to top, var(--ui-bg), transparent 18%)'
-            : 'linear-gradient(to top, var(--ui-bg) 8%, color-mix(in oklab, var(--ui-bg) 55%, transparent) 50%, transparent)',
-        }"
-      />
+      <!-- One gradient for every game: it only softens the edge towards the text below. -->
+      <div class="absolute inset-0" style="background: linear-gradient(to top, var(--ui-bg), transparent 30%)" />
       <div v-if="logo" class="pointer-events-none absolute inset-x-[4%] inset-y-[7%]">
         <img
-          v-show="logoShown"
           :key="logo.url"
           :src="logo.url"
           alt=""
-          class="absolute object-contain"
-          :class="PINS[logo.position.pin]"
+          class="absolute object-contain transition-opacity duration-150"
+          :class="[PINS[logo.position.pin], logoShown ? 'opacity-100' : 'opacity-0']"
           :style="{ width: `${logo.position.widthPct}%`, height: `${logo.position.heightPct}%` }"
           @load="logoShown = true"
           @error="logo = null"
         >
       </div>
       <slot />
-      <div v-if="!logoShown" class="absolute inset-x-6 bottom-4 flex flex-col gap-1">
-        <h2 class="text-2xl font-semibold text-highlighted text-balance">{{ entry.game.name }}</h2>
-        <p v-if="subtitle" class="text-sm text-toned">{{ subtitle }}</p>
-      </div>
     </div>
-    <div v-if="logoShown" class="px-6 pb-2">
-      <h2 class="sr-only">{{ entry.game.name }}</h2>
+    <div class="flex flex-col gap-0.5 px-6 pb-2">
+      <h2 class="text-xl font-semibold text-highlighted text-balance">{{ entry.game.name }}</h2>
       <p v-if="subtitle" class="text-sm text-toned">{{ subtitle }}</p>
     </div>
   </div>
