@@ -23,7 +23,7 @@ If one part of a decision is built and another isn't, split it into two ADRs rat
 | [0009](0009-docker-for-checks.md) | Docker for lint, typecheck and tests only | Accepted |
 | [0010](0010-release-builds.md) | Release builds: Linux in Docker, Windows and macOS in CI | Superseded by 0021 |
 | [0011](0011-desktop-storage.md) | Desktop storage: JSON files behind KeyValueStorage first | Accepted |
-| [0012](0012-steam-is-the-source-of-truth-for-organization.md) | Steam is the source of truth for organization; the app edits it with pending changes | Proposed; point 4 superseded by 0023 |
+| [0012](0012-steam-is-the-source-of-truth-for-organization.md) | Steam is the source of truth for organization; the app edits it with pending changes | Proposed; point 4 superseded by 0023, removals by 0025 |
 | [0013](0013-app-restarts-steam-for-debug-mode.md) | The app may restart the Steam client to switch debug mode | Accepted |
 | [0014](0014-collection-edits-refer-to-steam-ids.md) | Collection edits refer to Steam's collection IDs; game changes keep names | Accepted |
 | [0015](0015-achievements-from-the-web-api.md) | Achievement progress comes from the Web API, fetched incrementally | Accepted, per-game calls superseded by 0016 |
@@ -34,8 +34,9 @@ If one part of a decision is built and another isn't, split it into two ADRs rat
 | [0020](0020-app-identifier.md) | App identifier `de.mhelbich.backlog-exorcist` | Accepted |
 | [0021](0021-windows-releases-from-tags.md) | Windows releases from tags in GitHub Actions; Linux stays a local Docker build | Proposed |
 | [0022](0022-updater-and-unsigned-windows-builds.md) | Tauri updater from the first release; Windows builds unsigned for now | Proposed |
-| [0023](0023-rules-apply-continuously.md) | Rules apply continuously; their changes are derived, not queued | Accepted |
+| [0023](0023-rules-apply-continuously.md) | Rules apply continuously; their changes are derived, not queued | Accepted; "additive only" superseded by 0025 |
 | [0024](0024-one-outbox-for-steam-changes.md) | One outbox for Steam changes, reachable from every page; Collections becomes Organize | Accepted |
+| [0025](0025-rules-can-remove-from-a-collection.md) | Rules can remove games from a named collection | Accepted |
 
 ## Template
 

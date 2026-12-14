@@ -21,6 +21,10 @@ const { view } = useLibrary()
 const { items, reload: reloadPending, openOutbox } = usePendingChanges()
 const { rules: automations, exceptions, save: saveRules, reset: resetRules, clearExceptions } = useRules()
 
+// Status collections can't be removed from by a rule: the status group moves games between them (ADR 0025).
+const { statuses } = useStatusGroup()
+const statusNames = computed(() => new Set((statuses.value ?? []).map((s) => s.name)))
+
 const markItems = MARKS.map((m) => ({ label: markLabels[m], value: m }))
 const kindItems = APP_KINDS.map((k) => ({ label: kindLabels[k], value: k }))
 const visibilityItems = VISIBILITY_RULES.map((v) => ({ label: visibilityLabels[v], value: v }))
@@ -28,9 +32,14 @@ const visibilityItems = VISIBILITY_RULES.map((v) => ({ label: visibilityLabels[v
 /** Steam collections games can be added to, plus names the rules already use. */
 const collectionNames = computed(() => {
   const names = new Set((view.value?.collections ?? []).filter((c) => c.writable).map((c) => c.name))
-  for (const a of automations.value ?? []) if (a.collection) names.add(a.collection)
+  for (const a of automations.value ?? []) {
+    if (a.collection) names.add(a.collection)
+    if (a.removeFrom) names.add(a.removeFrom)
+  }
   return [...names].sort((a, b) => a.localeCompare(b))
 })
+/** Collections a rule may take games out of: not status collections. */
+const removableNames = computed(() => collectionNames.value.filter((name) => !statusNames.value.has(name)))
 
 /** Per rule: matching games, its changes waiting in the outbox, and its exceptions. */
 const stats = computed(() => {
@@ -144,13 +153,25 @@ const clear = (id: string) => clearExceptions(id)
             @create="(name: string) => update(a.id, { collection: name })"
             @clear="() => update(a.id, { collection: null })"
           />
+          <span />
+          <span />
+          <UInputMenu
+            :model-value="a.removeFrom ?? undefined"
+            :items="removableNames"
+            placeholder="Remove from no collection"
+            create-item
+            clear
+            @update:model-value="(v: string | null) => update(a.id, { removeFrom: v ?? null })"
+            @create="(name: string) => update(a.id, { removeFrom: name })"
+            @clear="() => update(a.id, { removeFrom: null })"
+          />
         </div>
       </div>
     </div>
     <p class="mt-3 text-xs text-muted">
       Enabled rules apply as soon as a game matches: their changes wait in the Steam outbox until you review and apply them, and
       unmarking a game takes them back. A game matches when it fits every condition that's set; within one, any of the picked values
-      fits. Rules never take games out of collections. Kinds come from the last read from Steam, and where two rules disagree, the
+      fits. Rules take games out of a collection only when it's named under “Remove from”, never out of play statuses. Kinds come from the last read from Steam, and where two rules disagree, the
       lower one wins.
     </p>
   </UCard>

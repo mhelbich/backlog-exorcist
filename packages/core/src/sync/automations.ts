@@ -18,7 +18,8 @@ import {
  * A rule that turns games into pending changes (ADR 0012). A game matches when it fits every
  * condition that is set; within a condition any listed value fits. Enabled rules apply continuously:
  * what they ask for is computed with the pending list (ADR 0023), and only additive changes: they
- * never take games out of collections. The interface calls them rules.
+ * take games out of a collection only when it's named in `removeFrom` (ADR 0025). The interface calls
+ * them rules.
  */
 export interface Automation {
   readonly id: string
@@ -31,6 +32,8 @@ export interface Automation {
   readonly visibility: VisibilityRule
   /** Static user collection to add the games to; null for none. */
   readonly collection: string | null
+  /** Static user collection to take the games out of; null for none. Never a status collection (ADR 0025). */
+  readonly removeFrom: string | null
 }
 
 export const MAX_AUTOMATIONS = 50
@@ -40,19 +43,19 @@ export const MAX_AUTOMATIONS = 50
  * isn't an automation: it's the status group (ADR 0017).
  */
 export const DEFAULT_AUTOMATIONS: readonly Automation[] = [
-  { id: 'junk', enabled: true, marks: ['junk'], kinds: [], visibility: 'hide', collection: null },
-  { id: 'playtests', enabled: false, marks: [], kinds: ['playtest', 'test-server'], visibility: 'hide', collection: null },
+  { id: 'junk', enabled: true, marks: ['junk'], kinds: [], visibility: 'hide', collection: null, removeFrom: null },
+  { id: 'playtests', enabled: false, marks: [], kinds: ['playtest', 'test-server'], visibility: 'hide', collection: null, removeFrom: null },
 ]
 
 /** A new, empty automation for the editor. It does nothing until it has a condition and an action. */
 export function newAutomation(): Automation {
-  return { id: `a-${Math.random().toString(36).slice(2, 10)}`, enabled: true, marks: [], kinds: [], visibility: 'unchanged', collection: null }
+  return { id: `a-${Math.random().toString(36).slice(2, 10)}`, enabled: true, marks: [], kinds: [], visibility: 'unchanged', collection: null, removeFrom: null }
 }
 
 /** Has at least one condition and one action. Incomplete automations are kept but never run. */
 export function isComplete(automation: Automation): boolean {
   const hasCondition = automation.marks.length > 0 || automation.kinds.length > 0
-  return hasCondition && (automation.visibility !== 'unchanged' || automation.collection !== null)
+  return hasCondition && (automation.visibility !== 'unchanged' || automation.collection !== null || automation.removeFrom !== null)
 }
 
 export function matchesAutomation(entry: LibraryEntry, automation: Automation): boolean {
@@ -64,12 +67,13 @@ export function matchesAutomation(entry: LibraryEntry, automation: Automation): 
 /** The changes one automation asks for. Not diffed against Steam; the queue drops what's already there. */
 export function automationChanges(entries: readonly LibraryEntry[], automation: Automation): PendingChange[] {
   if (!isComplete(automation)) return []
-  const { visibility, collection } = automation
+  const { visibility, collection, removeFrom } = automation
   return entries
     .filter((e) => matchesAutomation(e, automation))
     .flatMap(({ game: { appId } }): PendingChange[] => [
       ...(visibility === 'unchanged' ? [] : [{ kind: 'hidden', appId, hidden: visibility === 'hide' } as const]),
       ...(collection === null ? [] : [{ kind: 'collection', appId, collection, member: true } as const]),
+      ...(removeFrom === null ? [] : [{ kind: 'collection', appId, collection: removeFrom, member: false } as const]),
     ])
 }
 
@@ -87,6 +91,12 @@ function pick<T extends string>(values: unknown, allowed: readonly T[]): T[] {
   return allowed.filter((v) => values.includes(v))
 }
 
+/** Add to and remove from one rule must name different collections. */
+function collections(collection: string | null, removeFrom: string | null): Pick<Automation, 'collection' | 'removeFrom'> {
+  if (collection !== null && collection === removeFrom) throw new InvalidSyncRuleError(`A rule can't add to and remove from "${collection}" at once.`)
+  return { collection, removeFrom }
+}
+
 /** Checks automations from the UI; throws InvalidSyncRuleError for unusable input. */
 export function normalizeAutomations(automations: readonly Automation[]): Automation[] {
   if (automations.length > MAX_AUTOMATIONS) throw new InvalidSyncRuleError(`At most ${MAX_AUTOMATIONS} automations.`)
@@ -101,7 +111,7 @@ export function normalizeAutomations(automations: readonly Automation[]): Automa
       marks: pick(a.marks, MARKS),
       kinds: pick(a.kinds, APP_KINDS),
       visibility: a.visibility,
-      collection: normalizeCollectionName(a.collection),
+      ...collections(normalizeCollectionName(a.collection), normalizeCollectionName(a.removeFrom)),
     }
   })
 }
@@ -128,7 +138,11 @@ export function parseAutomations(raw: unknown): Automation[] {
         marks,
         kinds,
         visibility: visibility as VisibilityRule,
-        collection: typeof item['collection'] === 'string' ? normalizeCollectionName(item['collection']) : null,
+        // Rules stored before ADR 0025 have no removeFrom: none.
+        ...collections(
+          typeof item['collection'] === 'string' ? normalizeCollectionName(item['collection']) : null,
+          typeof item['removeFrom'] === 'string' ? normalizeCollectionName(item['removeFrom']) : null,
+        ),
       })
     } catch {
       // A broken entry is dropped.
@@ -140,7 +154,7 @@ export function parseAutomations(raw: unknown): Automation[] {
 /** The former rules per mark (sync.rules.v1) as automations, followed by the presets they don't cover. */
 export function automationsFromRules(rules: SyncRules): Automation[] {
   const fromRules = MARKS.filter((m) => rules[m].visibility !== 'unchanged' || rules[m].collection !== null).map(
-    (mark): Automation => ({ id: mark, enabled: true, marks: [mark], kinds: [], ...rules[mark] }),
+    (mark): Automation => ({ id: mark, enabled: true, marks: [mark], kinds: [], removeFrom: null, ...rules[mark] }),
   )
   return [...fromRules, ...DEFAULT_AUTOMATIONS.filter((d) => d.marks.length === 0)]
 }

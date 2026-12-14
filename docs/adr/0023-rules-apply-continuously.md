@@ -1,6 +1,6 @@
 # 0023. Rules apply continuously; their changes are derived, not queued
 
-- Status: Accepted
+- Status: Accepted; "rules never take games out of collections" superseded by [ADR 0025](0025-rules-can-remove-from-a-collection.md)
 - Date: 2026-12-14
 - Deciders: Matthias
 - Supersedes point 4 of [ADR 0012](0012-steam-is-the-source-of-truth-for-organization.md) ("running them adds pending changes")

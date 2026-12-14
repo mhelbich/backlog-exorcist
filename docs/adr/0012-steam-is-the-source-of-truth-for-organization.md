@@ -1,6 +1,6 @@
 # 0012. Steam is the source of truth for organization; the app edits it with pending changes
 
-- Status: Proposed; point 5 (marks) superseded in part by [ADR 0017](0017-verdict-marks-and-a-status-group.md); point 4 (running automations adds pending changes) superseded by [ADR 0023](0023-rules-apply-continuously.md)
+- Status: Proposed; point 5 (marks) superseded in part by [ADR 0017](0017-verdict-marks-and-a-status-group.md); point 4 (running automations adds pending changes) superseded by [ADR 0023](0023-rules-apply-continuously.md); "removals never from an automation" superseded by [ADR 0025](0025-rules-can-remove-from-a-collection.md)
 - Date: 2026-12-05
 - Deciders: Matthias
 

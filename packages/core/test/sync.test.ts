@@ -79,6 +79,7 @@ const automation = (partial: Partial<Automation>): Automation => ({
   kinds: [],
   visibility: 'unchanged',
   collection: null,
+  removeFrom: null,
   ...partial,
 })
 
@@ -172,6 +173,22 @@ describe('pending changes', () => {
       expect(changesFromAutomations(entries, [playtests])).toEqual([hide(PLAYTEST), hide(TEST_SERVER)])
       // The test server is marked keep too, but it isn't a game.
       expect(changesFromAutomations(entries, [keptGames])).toEqual([member(WARFRAME, 'Keepers')])
+    })
+
+    it('take games out of a named collection, alone or together with adding to another (ADR 0025)', async () => {
+      await library.setMark([ORI], 'junk')
+      const entries = (await library.getLibrary())?.entries ?? []
+      const junk = automation({ marks: ['junk'], visibility: 'hide', collection: 'Junk pile', removeFrom: 'Games' })
+      expect(isComplete(automation({ marks: ['junk'], removeFrom: 'Games' }))).toBe(true)
+      expect(changesFromAutomations(entries, [junk])).toEqual([hide(ORI), member(ORI, 'Junk pile'), member(ORI, 'Games', false)])
+      // Add against remove for the same collection: the later rule wins, as with hide and unhide.
+      const keep = automation({ id: 'keep', marks: ['junk'], collection: 'Games' })
+      expect(mergeChanges([], changesFromAutomations(entries, [junk, keep]))).toContainEqual(member(ORI, 'Games'))
+      expect(() => normalizeAutomations([automation({ collection: 'Games', removeFrom: ' Games ' })])).toThrow(InvalidSyncRuleError)
+      // Stored before the field existed: no removal.
+      expect(parseAutomations([{ id: 'old', enabled: true, marks: ['junk'], kinds: [], visibility: 'hide', collection: null }])).toEqual([
+        automation({ id: 'old', marks: ['junk'], visibility: 'hide' }),
+      ])
     })
 
     it('do nothing until they have a condition and an action', async () => {
@@ -400,6 +417,15 @@ describe('pending changes', () => {
       await expect(sync.apply(plan)).resolves.toMatchObject({ applied: 2 })
       expect([...bridge.hidden]).toEqual([ORI])
       await expect(sync.pending()).resolves.toEqual([])
+    })
+
+    it('refuses rules that remove games from a status collection', async () => {
+      bridge.collections = [collection({ name: 'Playing' })]
+      await library.readFromSteam()
+      const sync = createSteamSyncService({ bridge, library, storage })
+      await sync.setupStatusGroup(['Playing'])
+      await expect(sync.saveAutomations([automation({ marks: ['junk'], removeFrom: 'Playing' })])).rejects.toBeInstanceOf(InvalidSyncRuleError)
+      await expect(sync.saveAutomations([automation({ marks: ['junk'], removeFrom: 'Games' })])).resolves.toHaveLength(1)
     })
 
     it('labels queued changes into a status collection as coming from the status', async () => {

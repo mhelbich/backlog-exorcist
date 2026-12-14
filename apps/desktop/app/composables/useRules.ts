@@ -15,10 +15,15 @@ async function load(): Promise<void> {
 
 const or = (words: string[]) => (words.length < 2 ? (words[0] ?? '') : `${words.slice(0, -1).join(', ')} or ${words.at(-1)}`)
 
-/** What a rule does, for its card and the outbox: "hide", "hide and add to "Junk"". */
+/** What a rule does, for its card and the outbox: "hide, add to "Junk" and remove from "Games"". */
 export function ruleAction(rule: Automation): string {
-  const actions = [...(rule.visibility === 'unchanged' ? [] : [rule.visibility]), ...(rule.collection === null ? [] : [`add to "${rule.collection}"`])]
-  return actions.length > 0 ? actions.join(' and ') : '…'
+  const actions = [
+    ...(rule.visibility === 'unchanged' ? [] : [rule.visibility]),
+    ...(rule.collection === null ? [] : [`add to "${rule.collection}"`]),
+    ...(rule.removeFrom === null ? [] : [`remove from "${rule.removeFrom}"`]),
+  ]
+  if (actions.length === 0) return '…'
+  return actions.length < 2 ? (actions[0] ?? '') : `${actions.slice(0, -1).join(', ')} and ${actions.at(-1)}`
 }
 
 /** "Playtest or Test server marked Junk → hide and add to "Junk"". */
@@ -78,6 +83,7 @@ export function useRules() {
         if (r.visibility === 'hide') verbs.add('hides')
         if (r.visibility === 'unhide') verbs.add('unhides')
         if (r.collection !== null) verbs.add(`adds to "${r.collection}"`)
+        if (r.removeFrom !== null) verbs.add(`removes from "${r.removeFrom}"`)
       }
       if (verbs.size === 0) return null
       const list = [...verbs]

@@ -162,8 +162,20 @@ export function createSteamSyncService({ bridge, library, storage }: SteamSyncDe
 
     /** The user's automations; the presets (or their old rules per mark) until they save their own. */
     getAutomations: () => loadAutomations(storage),
-    /** Validates and stores them; throws InvalidSyncRuleError for unusable input. */
-    saveAutomations: (automations: readonly Automation[]) => saveAutomations(storage, automations),
+    /**
+     * Validates and stores them; throws InvalidSyncRuleError for unusable input, and for a rule that
+     * removes games from a status collection: the status group moves games between those (ADR 0025).
+     */
+    async saveAutomations(automations: readonly Automation[]): Promise<Automation[]> {
+      const group = await loadStatusGroup(storage)
+      if (group !== null) {
+        const view = await library.getLibrary()
+        const statusNames = resolveStatuses(group, view?.collections ?? [], await loadEdits(storage)).map((s) => s.name)
+        const clash = automations.find((a) => a.removeFrom !== null && statusNames.includes(a.removeFrom.trim()))
+        if (clash?.removeFrom) throw new InvalidSyncRuleError(`"${clash.removeFrom.trim()}" is a play status: set statuses instead of removing games from it with a rule.`)
+      }
+      return saveAutomations(storage, automations)
+    },
     resetAutomations: () => resetAutomations(storage),
 
     /** Everything waiting for Steam, with where it comes from: the stored queue and the rules' changes. */

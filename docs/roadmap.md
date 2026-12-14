@@ -80,6 +80,7 @@ Found testing v0.1.0: marks reach Steam only after "Queue enabled" on another pa
 - [x] An outbox panel on every page (connection, pending changes by origin, review and apply) instead of the Steam page
 - [x] Collections becomes Organize: play status, collections, rules
 - [x] Triage and details show what a mark will do in Steam ("Junk · hides in Steam")
+- [x] Rules can also remove games from a named collection, not from a play status ([ADR 0025](adr/0025-rules-can-remove-from-a-collection.md)): "Junk → hide, remove from "Games"" mirrors "Keep → unhide, add to "Games""
 - [x] Demo, screenshots and README; the triage summary offers the review
 - [ ] Release notes for the next version: the junk rule now shows its hides as pending right away
 
