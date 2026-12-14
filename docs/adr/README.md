@@ -23,17 +23,19 @@ If one part of a decision is built and another isn't, split it into two ADRs rat
 | [0009](0009-docker-for-checks.md) | Docker for lint, typecheck and tests only | Accepted |
 | [0010](0010-release-builds.md) | Release builds: Linux in Docker, Windows and macOS in CI | Superseded by 0021 |
 | [0011](0011-desktop-storage.md) | Desktop storage: JSON files behind KeyValueStorage first | Accepted |
-| [0012](0012-steam-is-the-source-of-truth-for-organization.md) | Steam is the source of truth for organization; the app edits it with pending changes | Proposed |
+| [0012](0012-steam-is-the-source-of-truth-for-organization.md) | Steam is the source of truth for organization; the app edits it with pending changes | Proposed; point 4 superseded by 0023 |
 | [0013](0013-app-restarts-steam-for-debug-mode.md) | The app may restart the Steam client to switch debug mode | Accepted |
 | [0014](0014-collection-edits-refer-to-steam-ids.md) | Collection edits refer to Steam's collection IDs; game changes keep names | Accepted |
 | [0015](0015-achievements-from-the-web-api.md) | Achievement progress comes from the Web API, fetched incrementally | Accepted, per-game calls superseded by 0016 |
 | [0016](0016-achievement-sets-from-the-player-service.md) | Achievements per game from the Player service, counted by achievable sets | Accepted |
-| [0017](0017-verdict-marks-and-a-status-group.md) | Marks are the verdict; play status is an opt-in group of Steam collections | Accepted |
+| [0017](0017-verdict-marks-and-a-status-group.md) | Marks are the verdict; play status is an opt-in group of Steam collections | Accepted; page split superseded by 0024 |
 | [0018](0018-explainable-junk-score.md) | Junk likelihood is an explainable sum of weighted signals, a suggestion only | Accepted |
 | [0019](0019-gpl-3-license.md) | GPL-3.0 license | Accepted |
 | [0020](0020-app-identifier.md) | App identifier `de.mhelbich.backlog-exorcist` | Accepted |
 | [0021](0021-windows-releases-from-tags.md) | Windows releases from tags in GitHub Actions; Linux stays a local Docker build | Proposed |
 | [0022](0022-updater-and-unsigned-windows-builds.md) | Tauri updater from the first release; Windows builds unsigned for now | Proposed |
+| [0023](0023-rules-apply-continuously.md) | Rules apply continuously; their changes are derived, not queued | Proposed |
+| [0024](0024-one-outbox-for-steam-changes.md) | One outbox for Steam changes, reachable from every page; Collections becomes Organize | Proposed |
 
 ## Template
 

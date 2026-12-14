@@ -1,6 +1,6 @@
 # 0017. Marks are the verdict; play status is an opt-in group of Steam collections
 
-- Status: Accepted
+- Status: Accepted; the page split (automations on Collections, review on the Steam page) superseded by [ADR 0024](0024-one-outbox-for-steam-changes.md)
 - Date: 2026-12-08
 - Deciders: Matthias
 - Supersedes point 5 of [ADR 0012](0012-steam-is-the-source-of-truth-for-organization.md) ("marks stay the triage axis, unchanged") in part: marks stay the triage axis, but only Keep and Junk.

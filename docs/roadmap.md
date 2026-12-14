@@ -72,6 +72,16 @@ Decided in [ADR 0019](adr/0019-gpl-3-license.md) to [ADR 0022](adr/0022-updater-
 - [x] GitHub Actions: checks on push and PR, a draft release from a `v*` tag, Dependabot
 - [ ] v0.1.0: installed from the draft, then published
 
+## Slice 4: one flow from triage to Steam
+
+Found testing v0.1.0: marks reach Steam only after "Queue enabled" on another page, while status changes queue at once, and the review is a page of its own. Decided in [ADR 0023](adr/0023-rules-apply-continuously.md) and [ADR 0024](adr/0024-one-outbox-for-steam-changes.md).
+
+- [ ] Rules apply continuously: their changes are computed from the current marks and the last Steam read, next to the stored queue; unmarking takes them back; discarding one stores an exception; no run button
+- [ ] An outbox panel on every page (connection, pending changes by origin, review and apply) instead of the Steam page
+- [ ] Collections becomes Organize: play status, collections, rules
+- [ ] Triage and details show what a mark will do in Steam ("Junk · hides in Steam")
+- [ ] Demo, screenshots, README and release notes (the junk rule now shows its hides as pending right away)
+
 ## Later
 
 - "What to play tonight" picker (HowLongToBeat length, tags close to the most-played games)
