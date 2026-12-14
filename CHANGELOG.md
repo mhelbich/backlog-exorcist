@@ -2,7 +2,7 @@
 
 What changed in each version, for people using the app. The app shows these notes on its About page, and each GitHub release uses its version's section. Every release needs a section here: the release workflow fails without one.
 
-## 0.2.1 - unreleased
+## 0.2.1 - 2026-12-14
 
 ### Changed
 - The app is called **Backlog Exorcist** in Windows search, the Start menu and Installed apps (it was "backlog-exorcist"). The update moves the install to the new name and removes the old entry; your library, marks and settings stay.
