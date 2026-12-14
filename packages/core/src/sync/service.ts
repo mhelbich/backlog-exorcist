@@ -1,8 +1,10 @@
+import { noActivity, type ActivityLog, type AppliedChange } from '../activity/log.ts'
 import type { SteamClientState, SteamClientStatus } from '../domain/steam-client.ts'
 import type { LibraryService } from '../library/service.ts'
 import { NoProfileError } from '../library/service.ts'
 import type { KeyValueStorage, SteamClientBridge } from '../ports.ts'
 import {
+  changeKey,
   loadPendingChanges,
   mergeChanges,
   normalizeChange,
@@ -12,6 +14,7 @@ import {
   type PendingChange,
 } from './changes.ts'
 import {
+  describeEdit,
   discardEdits,
   judgeEdit,
   loadEdits,
@@ -42,6 +45,7 @@ import {
   ruleChanges,
   saveRuleExceptions,
   storedItems,
+  type ChangeOrigin,
   type PendingItem,
   type RuleException,
 } from './pending.ts'
@@ -74,6 +78,8 @@ export interface SteamSyncDeps {
   readonly library: Pick<LibraryService, 'getLibrary' | 'readFromSteam'>
   /** Where the pending changes and the mark rules are kept. */
   readonly storage: KeyValueStorage
+  /** Where applies and rule and status edits are recorded for the Activity page; nowhere by default. */
+  readonly activity?: ActivityLog
 }
 
 /**
@@ -81,7 +87,7 @@ export interface SteamSyncDeps {
  * client state, applied in a batch and read back. Rules (automations) apply continuously: what
  * they ask for is computed on every read, next to the stored queue (ADR 0023).
  */
-export function createSteamSyncService({ bridge, library, storage }: SteamSyncDeps) {
+export function createSteamSyncService({ bridge, library, storage, activity = noActivity }: SteamSyncDeps) {
   async function entriesByApp() {
     const view = await library.getLibrary()
     return new Map((view?.entries ?? []).map((e) => [e.game.appId, e]))
@@ -131,7 +137,7 @@ export function createSteamSyncService({ bridge, library, storage }: SteamSyncDe
 
   async function preview(): Promise<SyncPreview> {
     if ((await library.getLibrary()) === null) throw new NoProfileError()
-    const { state } = await library.readFromSteam()
+    const { state } = await library.readFromSteam({ record: false })
     // After the read: rule changes Steam already shows are no longer asked for.
     const { view, stored, edits, fromRules } = await current()
     const names = new Map([...state.apps.map((a) => [a.appId, a.name] as const), ...(view?.entries ?? []).map((e) => [e.game.appId, e.game.name] as const)])
@@ -139,7 +145,7 @@ export function createSteamSyncService({ bridge, library, storage }: SteamSyncDe
     return { plan, changes: changeCount(plan), state }
   }
 
-  return {
+  const service = {
     status: () => bridge.status(),
 
     /**
@@ -174,9 +180,15 @@ export function createSteamSyncService({ bridge, library, storage }: SteamSyncDe
         const clash = automations.find((a) => a.removeFrom !== null && statusNames.includes(a.removeFrom.trim()))
         if (clash?.removeFrom) throw new InvalidSyncRuleError(`"${clash.removeFrom.trim()}" is a play status: set statuses instead of removing games from it with a rule.`)
       }
-      return saveAutomations(storage, automations)
+      const saved = await saveAutomations(storage, automations)
+      await activity.record({ kind: 'rules', count: saved.length })
+      return saved
     },
-    resetAutomations: () => resetAutomations(storage),
+    async resetAutomations(): Promise<Automation[]> {
+      const reset = await resetAutomations(storage)
+      await activity.record({ kind: 'rules', count: reset.length })
+      return reset
+    },
 
     /** Everything waiting for Steam, with where it comes from: the stored queue and the rules' changes. */
     pending,
@@ -241,11 +253,15 @@ export function createSteamSyncService({ bridge, library, storage }: SteamSyncDe
       await savePendingChanges(storage, state.changes)
       await saveEdits(storage, state.edits)
       await saveStatusGroup(storage, group)
+      await activity.record({ kind: 'status-group', names: [...names] })
       return resolveStatuses(group, view?.collections ?? [], state.edits)
     },
 
     /** Forgets the status group; its collections stay in Steam, with their games. */
-    removeStatusGroup: () => deleteStatusGroup(storage),
+    async removeStatusGroup(): Promise<void> {
+      await deleteStatusGroup(storage)
+      await activity.record({ kind: 'status-group', names: null })
+    },
 
     /**
      * Queues the changes that give these games exactly this status (null: none): into its collection,
@@ -289,32 +305,63 @@ export function createSteamSyncService({ bridge, library, storage }: SteamSyncDe
      * changes leave the queue; failed and skipped ones stay.
      */
     async apply(plan: SyncPlan): Promise<SyncResult> {
-      const ids = (games: readonly { appId: number }[]) => games.map((g) => g.appId)
-      // Creates and renames first, so game changes find their collections; deletes last.
-      for (const edit of plan.edits) {
-        if (edit.kind === 'create') await bridge.createCollection(edit.name)
-        else if (edit.kind === 'rename') await bridge.renameCollection(edit.id, edit.to)
+      // Where each change came from, for the activity: read before anything changes.
+      const origins = new Map((await pending()).map((i) => [changeKey(i.change), i.origin]))
+      try {
+        return await applyPlan(plan, origins)
+      } catch (e) {
+        await activity.record({ kind: 'error', area: 'apply', message: e instanceof Error ? e.message : typeof e === 'string' ? e : 'Applying failed.' })
+        throw e
       }
-      if (plan.hide.length > 0) await bridge.setHidden(ids(plan.hide), true)
-      if (plan.unhide.length > 0) await bridge.setHidden(ids(plan.unhide), false)
-      for (const c of plan.collections) {
-        if (c.add.length > 0) await bridge.addToCollection(c.name, ids(c.add))
-        if (c.remove.length > 0) await bridge.removeFromCollection(c.name, ids(c.remove))
-      }
-      for (const edit of plan.edits) {
-        if (edit.kind === 'delete') await bridge.deleteCollection(edit.id)
-      }
-
-      const { state } = await library.readFromSteam()
-      const failures = verifySync(plan, state)
-      const editFailures = verifyEdits(plan, state)
-      const landed = plannedChanges(plan).filter((c) => judgeChange(c, state) === 'done')
-      const landedEdits = plan.edits.filter((e) => judgeEdit(e, state.collections) === 'done')
-      await savePendingChanges(storage, withoutChanges(await loadPendingChanges(storage), [...plan.done, ...landed]))
-      await saveEdits(storage, withoutEdits(await loadEdits(storage), [...plan.doneEdits, ...landedEdits]))
-      return { applied: landed.length + landedEdits.length, failures, editFailures }
     },
   }
+
+  /** Writes the plan to Steam, reads it back, updates the queues and records it in the activity. */
+  async function applyPlan(plan: SyncPlan, origins: ReadonlyMap<string, ChangeOrigin>): Promise<SyncResult> {
+    const ids = (games: readonly { appId: number }[]) => games.map((g) => g.appId)
+    // Creates and renames first, so game changes find their collections; deletes last.
+    for (const edit of plan.edits) {
+      if (edit.kind === 'create') await bridge.createCollection(edit.name)
+      else if (edit.kind === 'rename') await bridge.renameCollection(edit.id, edit.to)
+    }
+    if (plan.hide.length > 0) await bridge.setHidden(ids(plan.hide), true)
+    if (plan.unhide.length > 0) await bridge.setHidden(ids(plan.unhide), false)
+    for (const c of plan.collections) {
+      if (c.add.length > 0) await bridge.addToCollection(c.name, ids(c.add))
+      if (c.remove.length > 0) await bridge.removeFromCollection(c.name, ids(c.remove))
+    }
+    for (const edit of plan.edits) {
+      if (edit.kind === 'delete') await bridge.deleteCollection(edit.id)
+    }
+
+    const { state } = await library.readFromSteam({ record: false })
+    const failures = verifySync(plan, state)
+    const editFailures = verifyEdits(plan, state)
+    const landed = plannedChanges(plan).filter((c) => judgeChange(c, state) === 'done')
+    const landedEdits = plan.edits.filter((e) => judgeEdit(e, state.collections) === 'done')
+    await savePendingChanges(storage, withoutChanges(await loadPendingChanges(storage), [...plan.done, ...landed]))
+    await saveEdits(storage, withoutEdits(await loadEdits(storage), [...plan.doneEdits, ...landedEdits]))
+
+    const names = new Map([...plan.hide, ...plan.unhide, ...plan.collections.flatMap((c) => [...c.add, ...c.remove])].map((g) => [g.appId, g.name]))
+    const applied = (change: PendingChange): AppliedChange => ({
+      appId: change.appId,
+      name: names.get(change.appId) ?? `App ${change.appId}`,
+      change,
+      origin: origins.get(changeKey(change)) ?? { kind: 'you' },
+    })
+    if (landed.length + failures.length + plan.edits.length > 0) {
+      await activity.record({
+        kind: 'apply',
+        changes: landed.map(applied),
+        failed: failures.map((f) => applied(f.change)),
+        edits: landedEdits.map(describeEdit),
+        failedEdits: editFailures.map(describeEdit),
+      })
+    }
+    return { applied: landed.length + landedEdits.length, failures, editFailures }
+  }
+
+  return service
 }
 
 export type SteamSyncService = ReturnType<typeof createSteamSyncService>

@@ -52,6 +52,7 @@ import {
 import { STORE_ITEMS_BATCH } from '../steam/web-api.ts'
 import { systemClock, type Clock, type KeyValueStorage, type SteamClientBridge, type SteamWebApi } from '../ports.ts'
 import { LibraryRepository, type LibrarySnapshot } from './repository.ts'
+import { noActivity, type ActivityArea, type ActivityLog } from '../activity/log.ts'
 
 export class ProfileNotFoundError extends Error {
   override readonly name = 'ProfileNotFoundError'
@@ -266,9 +267,11 @@ export interface LibraryServiceDeps {
   readonly clock?: Clock
   /** The running Steam client (desktop only); needed for readFromSteam. */
   readonly bridge?: SteamClientBridge
+  /** Where syncs, marks and errors are recorded for the Activity page; nowhere by default. */
+  readonly activity?: ActivityLog
 }
 
-export function createLibraryService({ api, storage, clock = systemClock, bridge }: LibraryServiceDeps) {
+export function createLibraryService({ api, storage, clock = systemClock, bridge, activity = noActivity }: LibraryServiceDeps) {
   const repo = new LibraryRepository(storage)
   /** Store media per game for this session: they're only looked at, so they aren't stored. */
   const media = new Map<number, Promise<StoreMedia | null>>()
@@ -303,7 +306,7 @@ export function createLibraryService({ api, storage, clock = systemClock, bridge
     }
   }
 
-  return {
+  const service = {
     /** Parse what the user typed, resolve custom URLs, and remember the profile. */
     async connectProfile(input: string): Promise<SteamId64> {
       const ref = parseProfileInput(input)
@@ -700,6 +703,47 @@ export function createLibraryService({ api, storage, clock = systemClock, bridge
 
     /** Forget profile, snapshot, marks and image URLs. */
     reset: () => repo.clear(),
+  }
+
+  /** Records an error for the Activity page and passes it on. */
+  async function failed(area: ActivityArea, error: unknown): Promise<never> {
+    await activity.record({ kind: 'error', area, message: errorText(error, 'Something went wrong.') })
+    throw error
+  }
+  const noted = async <R extends { readonly error: string | null }>(area: ActivityArea, result: R): Promise<R> => {
+    if (result.error !== null) await activity.record({ kind: 'error', area, message: result.error })
+    return result
+  }
+  /** Game names for the activity, from the snapshot and the last client read. */
+  async function namesOf(appIds: readonly number[]): Promise<{ appId: number; name: string }[]> {
+    const [snapshot, client] = await Promise.all([repo.getSnapshot(), repo.getClientSnapshot()])
+    const names = new Map([...(client?.apps ?? []).map((a) => [a.appId, a.name] as const), ...(snapshot?.games ?? []).map((g) => [g.appId, g.name] as const)])
+    return appIds.map((appId) => ({ appId, name: names.get(appId) ?? `App ${appId}` }))
+  }
+
+  // The same service, with what it does recorded in the activity (syncs, marks, errors).
+  return {
+    ...service,
+    async refresh(): Promise<RefreshResult> {
+      const started = clock.now().getTime()
+      const result = await service.refresh().catch((e: unknown) => failed('library', e))
+      await activity.record({ kind: 'sync', source: 'library', count: result.snapshot.games.length, ms: clock.now().getTime() - started })
+      return result
+    },
+    /** `record: false` for reads that are part of something else (a review or an apply), which would only add noise. */
+    async readFromSteam({ record = true }: { readonly record?: boolean } = {}): Promise<ReadFromSteamResult> {
+      const started = clock.now().getTime()
+      const result = await service.readFromSteam().catch((e: unknown) => failed('steam', e))
+      if (record) await activity.record({ kind: 'sync', source: 'steam', count: result.apps, ms: clock.now().getTime() - started })
+      return result
+    },
+    async setMark(appIds: readonly number[], mark: Mark | null): Promise<void> {
+      await service.setMark(appIds, mark)
+      if (appIds.length > 0) await activity.record({ kind: 'marks', mark, games: await namesOf(appIds) })
+    },
+    enrich: async (options?: EnrichOptions) => noted('store', await service.enrich(options)),
+    syncAchievements: async (options?: AchievementSyncOptions) => noted('achievements', await service.syncAchievements(options)),
+    syncOwnership: async (options?: Parameters<typeof service.syncOwnership>[0]) => noted('ownership', await service.syncOwnership(options)),
   }
 }
 
