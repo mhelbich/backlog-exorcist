@@ -2,6 +2,11 @@
 
 What changed in each version, for people using the app. The app shows these notes on its About page, and each GitHub release uses its version's section. Every release needs a section here: the release workflow fails without one.
 
+## 0.2.1 - unreleased
+
+### Fixed
+- The update dialog shows the release notes formatted, like the About page, instead of raw Markdown.
+
 ## 0.2.0 - 2026-12-14
 
 ### Changed

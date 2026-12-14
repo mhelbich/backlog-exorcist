@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { parseNotes } from '~/lib/notes'
+
 /** An available update in the sidebar footer; installs after a confirmation (ADR 0022). */
 const props = defineProps<{ collapsed: boolean }>()
 
@@ -45,7 +47,7 @@ function start() {
       description="The app downloads the update, closes, installs it and starts again. Your library, marks and settings stay."
     >
       <template v-if="state.notes" #body>
-        <p class="max-h-64 overflow-y-auto whitespace-pre-wrap text-sm text-muted">{{ state.notes }}</p>
+        <NoteGroups :groups="parseNotes(state.notes)" class="max-h-64 overflow-y-auto" />
       </template>
       <template #footer>
         <div class="flex w-full justify-end gap-2">
