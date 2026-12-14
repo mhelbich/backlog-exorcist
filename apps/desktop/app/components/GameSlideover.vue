@@ -183,11 +183,12 @@ const hiddenState = computed(() => {
         />
         <!--
           The gallery beside the panel: inside its layer, so it sits above the dimming and a click on it
-          isn't a click outside. right-full puts it just left of the panel.
+          isn't a click outside. right-full puts it just left of the panel. bx-stage (main.css) cancels the
+          panel's slide for it, so only the panel slides and the gallery fades.
         -->
         <div
           v-if="entry && mediaBeside"
-          class="absolute inset-y-0 right-full hidden items-center justify-center overflow-y-auto p-8 sm:flex"
+          class="bx-stage absolute inset-y-0 right-full hidden items-center justify-center overflow-y-auto p-8 sm:flex"
           :style="{ width: `${stageWidth}px` }"
         >
           <GameMedia :key="entry.game.appId" :app-id="entry.game.appId" layout="stage" class="w-full max-w-6xl" />

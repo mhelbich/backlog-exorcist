@@ -41,3 +41,53 @@
 ::-webkit-scrollbar-button {
   display: none;
 }
+
+/* The gallery beside the game details (GameSlideover.vue, .bx-stage) sits inside the slideover's
+   content, so it would slide in with the panel. It runs the opposite translation with the same
+   duration and easing as Nuxt UI's slide (200ms, --ease-out, the panel's width), which cancels the
+   movement on screen, and fades instead. The panel's width is --bx-details-width. */
+@keyframes bx-stage-in {
+  from {
+    opacity: 0;
+    transform: translateX(calc(-1 * var(--bx-details-width)));
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+@keyframes bx-stage-out {
+  from {
+    opacity: 1;
+    transform: translateX(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateX(calc(-1 * var(--bx-details-width)));
+  }
+}
+/* With reduced motion, Nuxt UI only fades the panel: the gallery only fades too. */
+@media (prefers-reduced-motion: reduce) {
+  @keyframes bx-stage-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  @keyframes bx-stage-out {
+    from {
+      opacity: 1;
+    }
+    to {
+      opacity: 0;
+    }
+  }
+}
+[data-slot="content"][data-state="open"] .bx-stage {
+  animation: bx-stage-in 200ms var(--ease-out);
+}
+[data-slot="content"][data-state="closed"] .bx-stage {
+  animation: bx-stage-out 200ms var(--ease-out) forwards;
+}
