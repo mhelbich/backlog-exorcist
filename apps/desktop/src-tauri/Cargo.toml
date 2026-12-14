@@ -3,7 +3,7 @@ name = "backlog-exorcist"
 version = "0.1.0"
 description = "Sort a big game library for Steam"
 edition = "2024"
-rust-version = "1.92"
+rust-version = "1.94"
 license = "GPL-3.0-only"
 repository = "https://github.com/mhelbich/backlog-exorcist"
 publish = false
@@ -21,6 +21,8 @@ tauri-plugin-opener = "2"
 # Updates from GitHub Releases, signed with the updater key (ADR 0022); process: restart after installing.
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
+# The save and open dialogs for backups, used from Rust only (backup.rs).
+tauri-plugin-dialog = "2"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 url = "2.5"

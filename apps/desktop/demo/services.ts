@@ -19,6 +19,9 @@ import {
 import { FakeSteamClientBridge, MemoryStorage } from '@backlog-exorcist/core/testing'
 import rawCapture from './capture.json'
 import { reviveCapture } from './capture-format.ts'
+import { backupsFor } from '../app/lib/backups.ts'
+
+declare const __BX_VERSION__: string
 import { DEMO_CLIENT_APPS, DEMO_COLLECTIONS, DEMO_COUNTRY, DEMO_GAMES, DEMO_INSTALLED, DEMO_METACRITIC, type DemoGame, type DemoStatus } from './games.ts'
 
 const STATUSES: readonly DemoStatus[] = ['Playing', 'Play next', 'On hold', 'Completed', 'Dropped']
@@ -168,5 +171,16 @@ export async function createDemoServices() {
     },
     openGameInSteam: () => Promise.resolve(),
     openDataFolder: () => Promise.resolve(),
+    // No file dialogs in a browser: a backup downloads; importing and automatic backups are desktop only.
+    backup: backupsFor(storage, {
+      save: (contents: string, fileName: string) => {
+        const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([contents], { type: 'application/json' })), download: fileName })
+        link.click()
+        URL.revokeObjectURL(link.href)
+        return Promise.resolve(true)
+      },
+      open: () => Promise.resolve(null),
+      auto: () => Promise.resolve(false),
+    }, __BX_VERSION__),
   }
 }

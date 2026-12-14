@@ -111,5 +111,13 @@ export function useTheme() {
       apply()
       save()
     },
+    /** The settings as a plain object, for backups. */
+    snapshot: (): ThemeSettings => ({ ...settings }),
+    /** Restores settings from a backup; values that aren't valid fall back to the defaults. */
+    restore(raw: unknown) {
+      Object.assign(settings, defaults, parse(raw === null || raw === undefined ? null : JSON.stringify(raw)))
+      apply()
+      save()
+    },
   }
 }

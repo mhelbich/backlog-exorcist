@@ -1,5 +1,8 @@
 <script setup lang="ts">
 const { count, openOutbox } = usePendingChanges()
+// The daily automatic backup of marks, statuses and rules (ADR 0027), once per start.
+const { autoBackup } = useBackup()
+onMounted(() => void autoBackup())
 const links = computed(() => [
   { label: 'Library', icon: 'i-lucide-library', to: '/' },
   { label: 'Organize', icon: 'i-lucide-folders', to: '/organize' },

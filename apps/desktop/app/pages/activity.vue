@@ -19,7 +19,7 @@ const FILTERS: { value: Filter; label: string; kinds: readonly ActivityEntry['ki
   { value: 'steam', label: 'Steam changes', kinds: ['apply'] },
   { value: 'sync', label: 'Syncs', kinds: ['sync'] },
   { value: 'marks', label: 'Marks', kinds: ['marks'] },
-  { value: 'settings', label: 'Rules and statuses', kinds: ['rules', 'status-group'] },
+  { value: 'settings', label: 'Rules, statuses, backups', kinds: ['rules', 'status-group', 'backup'] },
   { value: 'errors', label: 'Errors', kinds: ['error'] },
 ]
 
@@ -78,6 +78,11 @@ function describe(e: ActivityEntry): { icon: string; title: string; tone?: 'erro
       return e.names === null
         ? { icon: 'i-lucide-list-checks', title: 'Play status group removed' }
         : { icon: 'i-lucide-list-checks', title: `Play status set up: ${e.names.join(', ')}` }
+    case 'backup':
+      return {
+        icon: e.action === 'import' ? 'i-lucide-upload' : 'i-lucide-download',
+        title: e.action === 'import' ? `Imported a backup (${plural(e.marks, 'mark')})` : e.action === 'export' ? `Exported a backup (${plural(e.marks, 'mark')})` : `Automatic backup (${plural(e.marks, 'mark')})`,
+      }
     case 'error':
       return { icon: 'i-lucide-triangle-alert', title: `${AREAS[e.area] ?? e.area}: ${e.message}`, tone: 'error' }
   }

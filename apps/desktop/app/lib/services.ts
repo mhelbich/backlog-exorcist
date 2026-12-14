@@ -1,5 +1,6 @@
 import {
   createTauriApiKeyStore,
+  createTauriBackupFiles,
   createTauriSteamClientBridge,
   createTauriSteamHttpClient,
   createTauriStorage,
@@ -7,6 +8,7 @@ import {
   openInSteam,
 } from '@backlog-exorcist/adapters/tauri'
 import { createActivityLog, createLibraryService, createSteamSyncService, createSteamWebApi, SteamApiError } from '@backlog-exorcist/core'
+import { backupsFor } from './backups'
 import { isTauri } from '@tauri-apps/api/core'
 import { openUrl } from '@tauri-apps/plugin-opener'
 
@@ -48,12 +50,13 @@ function createTauriServices() {
     openGameInSteam: (appId: number) => openInSteam(appId),
     /** The app's data folder in the file manager (path chosen on the Rust side). */
     openDataFolder: () => openDataFolder(),
+    backup: backupsFor(storage, createTauriBackupFiles(), appVersion),
   }
 }
 
 const services = demoMode ? await (await import('~~/demo/services')).createDemoServices() : createTauriServices()
 
-export const { library, steamSync, activity: activityLog, apiKeyStore, openGameInSteam, openDataFolder: openAppDataFolder } = services
+export const { library, steamSync, activity: activityLog, apiKeyStore, openGameInSteam, openDataFolder: openAppDataFolder, backup } = services
 
 /** Opens an http(s) link in the default browser; in a plain browser (demo), in a new tab. */
 export function openExternal(url: string): void {

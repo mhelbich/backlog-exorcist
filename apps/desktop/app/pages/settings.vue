@@ -122,6 +122,8 @@ async function loadLibrary() {
           </div>
         </div>
       </UCard>
+
+      <BackupCard />
     </div>
   </PagePanel>
 </template>

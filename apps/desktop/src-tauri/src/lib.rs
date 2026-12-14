@@ -3,8 +3,11 @@
 //! opening a game in the Steam client by app ID and the app's own data folder, and the bridge to the running Steam
 //! client's devtools for hiding games and filling collections (ADR 0004), and restarting
 //! Steam with or without debug mode (ADR 0013). Updates come from GitHub Releases through
-//! the updater plugin, checked and installed only when the user asks (ADR 0022).
+//! the updater plugin, checked and installed only when the user asks (ADR 0022). Backups go to
+//! and come from files the user picks in the system dialogs, and once a day into the app's own
+//! backups folder (ADR 0027).
 
+mod backup;
 mod keychain;
 mod launch;
 mod steam;
@@ -26,6 +29,8 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
+        // Rust only: the save and open dialogs for backups (backup.rs); no JS permission.
+        .plugin(tauri_plugin_dialog::init())
         .manage(http)
         .invoke_handler(tauri::generate_handler![
             storage::kv_get,
@@ -37,6 +42,9 @@ pub fn run() {
             steam::steam_get,
             launch::open_in_steam,
             launch::open_data_folder,
+            backup::backup_save,
+            backup::backup_open,
+            backup::backup_auto,
             steam_client::steam_client_status,
             steam_client::steam_client_state,
             steam_client::steam_client_app_logo,
