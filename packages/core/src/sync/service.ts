@@ -33,14 +33,18 @@ import {
   statusChanges,
   type ResolvedStatus,
 } from './status.ts'
+import { loadAutomations, resetAutomations, saveAutomations, type Automation } from './automations.ts'
 import {
-  changesFromAutomations,
-  isComplete,
-  loadAutomations,
-  resetAutomations,
-  saveAutomations,
-  type Automation,
-} from './automations.ts'
+  exceptFor,
+  liveExceptions,
+  loadRuleExceptions,
+  matchingRuleChanges,
+  ruleChanges,
+  saveRuleExceptions,
+  storedItems,
+  type PendingItem,
+  type RuleException,
+} from './pending.ts'
 
 export interface SyncPreview {
   readonly plan: SyncPlan
@@ -74,7 +78,8 @@ export interface SteamSyncDeps {
 
 /**
  * Pending changes to Steam's organization (ADR 0012): queued in the app, reviewed against fresh
- * client state, applied in a batch and read back. Automations only add to the queue.
+ * client state, applied in a batch and read back. Rules (automations) apply continuously: what
+ * they ask for is computed on every read, next to the stored queue (ADR 0023).
  */
 export function createSteamSyncService({ bridge, library, storage }: SteamSyncDeps) {
   async function entriesByApp() {
@@ -95,12 +100,42 @@ export function createSteamSyncService({ bridge, library, storage }: SteamSyncDe
     return next
   }
 
+  /**
+   * The stored queue, the rule changes and the exceptions that still apply, as of the current
+   * library. Exceptions for games that no longer match their rule are dropped here.
+   */
+  async function current() {
+    const [view, stored, rules, storedExceptions, edits] = await Promise.all([
+      library.getLibrary(),
+      loadPendingChanges(storage),
+      loadAutomations(storage),
+      loadRuleExceptions(storage),
+      loadEdits(storage),
+    ])
+    const entries = view?.entries ?? []
+    const exceptions = liveExceptions(storedExceptions, entries, rules)
+    if (exceptions.length !== storedExceptions.length) await saveRuleExceptions(storage, exceptions)
+    // Rule changes for a collection with a queued rename follow it, like queued changes do.
+    const fromRules = ruleChanges(entries, rules, stored, exceptions)
+      .map((r) => ({ ...r, change: retargetChanges([r.change], edits)[0] }))
+      .filter((r): r is typeof r & { change: PendingChange } => r.change !== undefined)
+    return { view, stored, edits, exceptions, fromRules }
+  }
+
+  async function pending(): Promise<PendingItem[]> {
+    const { view, stored, edits, fromRules } = await current()
+    const group = await loadStatusGroup(storage)
+    const statusNames = group === null ? [] : resolveStatuses(group, view?.collections ?? [], edits).map((s) => s.name)
+    return [...storedItems(stored, statusNames), ...fromRules.map(({ change, ruleId }): PendingItem => ({ change, origin: { kind: 'rule', ruleId } }))]
+  }
+
   async function preview(): Promise<SyncPreview> {
-    const view = await library.getLibrary()
-    if (view === null) throw new NoProfileError()
+    if ((await library.getLibrary()) === null) throw new NoProfileError()
     const { state } = await library.readFromSteam()
-    const names = new Map([...state.apps.map((a) => [a.appId, a.name] as const), ...view.entries.map((e) => [e.game.appId, e.game.name] as const)])
-    const plan = planChanges(await loadPendingChanges(storage), state, (id) => names.get(id) ?? `App ${id}`, await loadEdits(storage))
+    // After the read: rule changes Steam already shows are no longer asked for.
+    const { view, stored, edits, fromRules } = await current()
+    const names = new Map([...state.apps.map((a) => [a.appId, a.name] as const), ...(view?.entries ?? []).map((e) => [e.game.appId, e.game.name] as const)])
+    const plan = planChanges([...stored, ...fromRules.map((r) => r.change)], state, (id) => names.get(id) ?? `App ${id}`, edits)
     return { plan, changes: changeCount(plan), state }
   }
 
@@ -131,13 +166,26 @@ export function createSteamSyncService({ bridge, library, storage }: SteamSyncDe
     saveAutomations: (automations: readonly Automation[]) => saveAutomations(storage, automations),
     resetAutomations: () => resetAutomations(storage),
 
-    pending: () => loadPendingChanges(storage),
+    /** Everything waiting for Steam, with where it comes from: the stored queue and the rules' changes. */
+    pending,
     /** Queues edits; throws InvalidSyncRuleError for a bad collection name. Nothing is written to Steam. */
     queue,
-    async discard(changes: readonly PendingChange[]): Promise<PendingChange[]> {
-      const next = withoutChanges(await loadPendingChanges(storage), changes)
-      await savePendingChanges(storage, next)
-      return next
+    /**
+     * Discards these changes: queued ones leave the queue; a rule's change becomes an exception that
+     * keeps it out while the game still matches the rule. Returns the pending list.
+     */
+    async discard(changes: readonly PendingChange[]): Promise<PendingItem[]> {
+      const { stored, exceptions, fromRules } = await current()
+      await savePendingChanges(storage, withoutChanges(stored, changes))
+      await saveRuleExceptions(storage, exceptFor(exceptions, matchingRuleChanges(changes, fromRules)))
+      return pending()
+    },
+    /** The exceptions that still apply, for the rules on the Organize page. */
+    ruleExceptions: async (): Promise<RuleException[]> => (await current()).exceptions,
+    /** Lets a rule ask again for every game it matches. */
+    async clearRuleExceptions(ruleId: string): Promise<void> {
+      const { exceptions } = await current()
+      await saveRuleExceptions(storage, exceptions.filter((x) => x.ruleId !== ruleId))
     },
     edits: () => loadEdits(storage),
 
@@ -213,24 +261,12 @@ export function createSteamSyncService({ bridge, library, storage }: SteamSyncDe
       return queue(changes)
     },
 
+    /** Discards everything pending: the queue, collection edits, and the rules' changes as exceptions. */
     async clearPending(): Promise<void> {
+      const { exceptions, fromRules } = await current()
+      await saveRuleExceptions(storage, exceptFor(exceptions, fromRules))
       await saveEdits(storage, [])
       await savePendingChanges(storage, [])
-    },
-
-    /**
-     * Queues what the given automations ask for, or every enabled one when `ids` is left out.
-     * Incomplete automations are skipped. Returns the queue and how many changes it gained.
-     * Nothing is written to Steam.
-     */
-    async runAutomations(ids?: readonly string[]): Promise<{ pending: PendingChange[]; added: number }> {
-      const view = await library.getLibrary()
-      if (view === null) throw new NoProfileError()
-      const all = await loadAutomations(storage)
-      const chosen = all.filter((a) => isComplete(a) && (ids === undefined ? a.enabled : ids.includes(a.id)))
-      const before = await loadPendingChanges(storage)
-      const pending = await queue(changesFromAutomations(view.entries, chosen))
-      return { pending, added: withoutChanges(pending, before).length }
     },
 
     /** Reads Steam (and refreshes the stored snapshot), then diffs the queue against it. Writes nothing. */

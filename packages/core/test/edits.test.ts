@@ -148,7 +148,7 @@ describe('applying collection edits', () => {
     await sync.queueEdit(remove('uc-2', 'Old'))
     // Queued after the rename under the old name: follows it to "Co-op".
     await sync.queue([add(WARFRAME, 'Coop'), add(PORTAL, 'Old')])
-    await expect(sync.pending()).resolves.toEqual([add(WARFRAME, 'Co-op')])
+    expect((await sync.pending()).map((i) => i.change)).toEqual([add(WARFRAME, 'Co-op')])
 
     const { plan, changes } = await sync.preview()
     expect(changes).toBe(4)

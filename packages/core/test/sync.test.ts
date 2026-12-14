@@ -20,13 +20,14 @@ import {
   parsePendingChanges,
   parseSyncRules,
   planChanges,
-  previewAutomation,
+  ruleChanges,
   saveAutomations,
   withoutChanges,
   type Automation,
   type ClientApp,
   type LibraryService,
   type PendingChange,
+  type SteamSyncService,
   type SteamClientCollection,
 } from '../src/index.ts'
 import { FakeHttpClient, FakeSteamClientBridge, MemoryStorage } from '../src/testing/fakes.ts'
@@ -67,6 +68,9 @@ const member = (appId: number, name: string, isMember = true): PendingChange => 
   collection: name,
   member: isMember,
 })
+
+/** The pending changes without their origins. */
+const changesOf = async (sync: SteamSyncService) => (await sync.pending()).map((i) => i.change)
 
 const automation = (partial: Partial<Automation>): Automation => ({
   id: 'test',
@@ -186,14 +190,20 @@ describe('pending changes', () => {
       expect(mergeChanges([], changesFromAutomations(entries, [...enabled, later]))).toEqual([hide(ORI, false)])
     })
 
-    it('preview matching games and only the changes that are new', async () => {
+    it('ask only for what Steam does not show, queued edits and exceptions winning', async () => {
       await library.setMark([ORI, PORTAL, WARFRAME], 'junk')
       bridge.hidden.add(PORTAL)
       await library.readFromSteam()
       const entries = (await library.getLibrary())?.entries ?? []
-      const junk = automation({ marks: ['junk'], visibility: 'hide' })
-      // Portal is hidden already and Ori is queued: only Warframe is new.
-      expect(previewAutomation(entries, junk, [hide(ORI)])).toEqual({ games: 3, changes: 1 })
+      const junk = automation({ id: 'junk', marks: ['junk'], visibility: 'hide' })
+      // Portal is hidden already, Ori has a queued unhide, Warframe is excepted.
+      const exceptions = [{ ruleId: 'junk', key: `hidden:${WARFRAME}` }]
+      expect(ruleChanges(entries, [junk], [hide(ORI, false)], exceptions)).toEqual([])
+      expect(ruleChanges(entries, [junk], [], [])).toEqual([
+        { change: hide(WARFRAME), ruleId: 'junk' },
+        { change: hide(ORI), ruleId: 'junk' },
+      ])
+      expect(ruleChanges(entries, [{ ...junk, enabled: false }], [], [])).toEqual([])
     })
 
     it('are validated when saved and read leniently', () => {
@@ -279,7 +289,7 @@ describe('pending changes', () => {
       const queue = await sync.queue([hide(ORI), hide(PORTAL), member(PORTAL, 'Coop'), member(WARFRAME, '  Coop  ')])
 
       expect(queue).toEqual([hide(PORTAL), member(WARFRAME, 'Coop')])
-      await expect(sync.pending()).resolves.toEqual(queue)
+      await expect(changesOf(sync)).resolves.toEqual(queue)
       // Undoing a queued edit removes it, because Steam already looks like that.
       await expect(sync.queue([hide(PORTAL, false)])).resolves.toEqual([member(WARFRAME, 'Coop')])
       await expect(sync.queue([member(ORI, 'a\nb')])).rejects.toBeInstanceOf(InvalidSyncRuleError)
@@ -328,29 +338,77 @@ describe('pending changes', () => {
 
       expect(result.applied).toBe(1)
       expect(result.failures).toEqual([{ game: { appId: PORTAL, name: 'Portal' }, change: hide(PORTAL) }])
-      await expect(sync.pending()).resolves.toEqual([hide(PORTAL), member(ORI, 'Recent')])
+      await expect(changesOf(sync)).resolves.toEqual([hide(PORTAL), member(ORI, 'Recent')])
     })
 
     it('discards single changes or the whole queue', async () => {
       const sync = createSteamSyncService({ bridge, library, storage })
       await sync.queue([hide(ORI), hide(PORTAL)])
-      await expect(sync.discard([hide(ORI)])).resolves.toEqual([hide(PORTAL)])
+      expect((await sync.discard([hide(ORI)])).map((i) => i.change)).toEqual([hide(PORTAL)])
       await sync.clearPending()
       await expect(sync.pending()).resolves.toEqual([])
     })
 
-    it('queues what the enabled automations ask for, once', async () => {
-      await library.setMark([ORI], 'junk')
+    it('lists what enabled rules ask for as soon as a game matches, and takes it back when it stops', async () => {
       bridge.apps.push({ ...app(PLAYTEST, 'Deadzone Playtest'), appType: APP_TYPE.beta })
       await library.readFromSteam()
       const sync = createSteamSyncService({ bridge, library, storage })
+      await sync.queue([member(PORTAL, 'Coop')])
 
+      await library.setMark([ORI], 'junk')
       // The playtests preset is off, so the playtest stays untouched.
-      const first = await sync.runAutomations()
-      expect(first).toEqual({ pending: [hide(ORI)], added: 1 })
-      await expect(sync.runAutomations()).resolves.toMatchObject({ added: 0 })
-      // Run by ID, a disabled automation runs too.
-      await expect(sync.runAutomations(['playtests'])).resolves.toMatchObject({ added: 1 })
+      await expect(sync.pending()).resolves.toEqual([
+        { change: member(PORTAL, 'Coop'), origin: { kind: 'you' } },
+        { change: hide(ORI), origin: { kind: 'rule', ruleId: 'junk' } },
+      ])
+      // Nothing is stored for the rule.
+      await expect(storage.get('sync.pending.v1')).resolves.not.toContain(String(ORI))
+
+      await library.setMark([ORI], null)
+      await expect(changesOf(sync)).resolves.toEqual([member(PORTAL, 'Coop')])
+    })
+
+    it('keeps a discarded rule change out while the game matches, and asks again after it stopped', async () => {
+      const sync = createSteamSyncService({ bridge, library, storage })
+      await library.setMark([ORI, PORTAL], 'junk')
+
+      await sync.discard([hide(ORI)])
+      await expect(changesOf(sync)).resolves.toEqual([hide(PORTAL)])
+      await expect(sync.ruleExceptions()).resolves.toEqual([{ ruleId: 'junk', key: `hidden:${ORI}` }])
+
+      // Marked Keep: no longer matches, so the exception ends; Junk again asks again.
+      await library.setMark([ORI], 'keep')
+      await expect(sync.ruleExceptions()).resolves.toEqual([])
+      await library.setMark([ORI], 'junk')
+      await expect(changesOf(sync)).resolves.toEqual([hide(ORI), hide(PORTAL)])
+
+      // Discarding everything excepts the rule changes too; clearing a rule's exceptions brings them back.
+      await sync.clearPending()
+      await expect(sync.pending()).resolves.toEqual([])
+      await sync.clearRuleExceptions('junk')
+      await expect(changesOf(sync)).resolves.toEqual([hide(ORI), hide(PORTAL)])
+    })
+
+    it('previews and applies rule changes with the queue; applied ones are no longer asked for', async () => {
+      const sync = createSteamSyncService({ bridge, library, storage })
+      await library.setMark([ORI], 'junk')
+      await sync.queue([member(WARFRAME, 'Coop')])
+
+      const { plan, changes } = await sync.preview()
+      expect(changes).toBe(2)
+      expect(plan.hide.map((g) => g.appId)).toEqual([ORI])
+      await expect(sync.apply(plan)).resolves.toMatchObject({ applied: 2 })
+      expect([...bridge.hidden]).toEqual([ORI])
+      await expect(sync.pending()).resolves.toEqual([])
+    })
+
+    it('labels queued changes into a status collection as coming from the status', async () => {
+      bridge.collections = [collection({ name: 'Playing' })]
+      await library.readFromSteam()
+      const sync = createSteamSyncService({ bridge, library, storage })
+      await sync.setupStatusGroup(['Playing'])
+      await sync.queue([member(ORI, 'Playing'), member(ORI, 'Coop')])
+      expect((await sync.pending()).map((i) => i.origin)).toEqual([{ kind: 'status', status: 'Playing' }, { kind: 'you' }])
     })
 
     it('needs a loaded library before it can preview', async () => {
@@ -399,7 +457,7 @@ describe('pending changes', () => {
       await expect(sync.getAutomations()).resolves.toEqual(saved)
 
       await library.setMark([WARFRAME], 'keep')
-      expect((await sync.runAutomations()).pending).toEqual([member(WARFRAME, 'Keepers')])
+      await expect(changesOf(sync)).resolves.toEqual([member(WARFRAME, 'Keepers')])
 
       await expect(sync.saveAutomations([automation({ collection: 'x'.repeat(101) })])).rejects.toBeInstanceOf(InvalidSyncRuleError)
       await expect(sync.resetAutomations()).resolves.toEqual(DEFAULT_AUTOMATIONS)

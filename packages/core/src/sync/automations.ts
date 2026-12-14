@@ -3,7 +3,7 @@ import { APP_KINDS, type AppKind } from '../domain/steam-client.ts'
 import type { LibraryEntry } from '../library/service.ts'
 import type { KeyValueStorage } from '../ports.ts'
 import { isRecord, safeJson } from '../util/json.ts'
-import { sameChange, shownInSnapshot, type PendingChange } from './changes.ts'
+import type { PendingChange } from './changes.ts'
 import {
   InvalidSyncRuleError,
   LEGACY_RULES_KEY,
@@ -16,12 +16,13 @@ import {
 
 /**
  * A rule that turns games into pending changes (ADR 0012). A game matches when it fits every
- * condition that is set; within a condition any listed value fits (Junk or Play next). Running an
- * automation only queues changes, and only additive ones: it never takes games out of collections.
+ * condition that is set; within a condition any listed value fits. Enabled rules apply continuously:
+ * what they ask for is computed with the pending list (ADR 0023), and only additive changes: they
+ * never take games out of collections. The interface calls them rules.
  */
 export interface Automation {
   readonly id: string
-  /** Whether "run all" includes it. A single automation can be run either way. */
+  /** Whether the rule applies. */
   readonly enabled: boolean
   /** Marks to match; empty: marked or not. */
   readonly marks: readonly Mark[]
@@ -75,25 +76,6 @@ export function automationChanges(entries: readonly LibraryEntry[], automation: 
 /** The changes of several automations in order: where two disagree (hide and unhide), the later one wins. */
 export function changesFromAutomations(entries: readonly LibraryEntry[], automations: readonly Automation[]): PendingChange[] {
   return automations.flatMap((a) => automationChanges(entries, a))
-}
-
-export interface AutomationPreview {
-  /** Games that match the conditions. */
-  readonly games: number
-  /** Changes running it would add: not shown in the last Steam read and not queued yet. */
-  readonly changes: number
-}
-
-export function previewAutomation(
-  entries: readonly LibraryEntry[],
-  automation: Automation,
-  pending: readonly PendingChange[],
-): AutomationPreview {
-  const byApp = new Map(entries.map((e) => [e.game.appId, e]))
-  const changes = automationChanges(entries, automation).filter(
-    (c) => !shownInSnapshot(c, byApp.get(c.appId)) && !pending.some((p) => sameChange(p, c)),
-  )
-  return { games: entries.filter((e) => matchesAutomation(e, automation)).length, changes: changes.length }
 }
 
 // ---- validation and storage ------------------------------------------------
