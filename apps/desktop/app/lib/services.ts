@@ -54,9 +54,26 @@ function createTauriServices() {
   }
 }
 
-const services = demoMode ? await (await import('~~/demo/services')).createDemoServices() : createTauriServices()
+type Services = ReturnType<typeof createTauriServices>
 
-export const { library, steamSync, activity: activityLog, apiKeyStore, openGameInSteam, openDataFolder: openAppDataFolder, backup } = services
+/*
+ * Filled by initServices() (plugins/00.services.client.ts) before the app mounts; the bindings are
+ * live, so importers see them once set. Not a top-level await: in a production build the demo's
+ * chunk imports shared code from the entry chunk, and an entry awaiting that chunk never finishes.
+ */
+export let library: Services['library']
+export let steamSync: Services['steamSync']
+export let activityLog: Services['activity']
+export let apiKeyStore: Services['apiKeyStore']
+export let openGameInSteam: Services['openGameInSteam']
+export let openAppDataFolder: Services['openDataFolder']
+export let backup: Services['backup']
+
+/** Connects the Tauri adapters to core, or in demo mode the fakes from demo/. Runs once, before mounting. */
+export async function initServices(): Promise<void> {
+  const services: Services = demoMode ? await (await import('~~/demo/services')).createDemoServices() : createTauriServices()
+  ;({ library, steamSync, activity: activityLog, apiKeyStore, openGameInSteam, openDataFolder: openAppDataFolder, backup } = services)
+}
 
 /** Opens an http(s) link in the default browser; in a plain browser (demo), in a new tab. */
 export function openExternal(url: string): void {
