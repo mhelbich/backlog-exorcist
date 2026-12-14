@@ -2,7 +2,7 @@
 
 What changed in each version, for people using the app. The app shows these notes on its About page, and each GitHub release uses its version's section. Every release needs a section here: the release workflow fails without one.
 
-## 0.2.0 - unreleased
+## 0.2.0 - 2026-12-14
 
 ### Changed
 - **Rules apply on their own.** Marking a game Junk now shows its hide in the Steam outbox right away (the Junk rule is on by default); unmarking takes it back. There's no "Queue enabled" button anymore. If you marked games Junk before, their hides now show up as pending: nothing happens until you review and apply them.
