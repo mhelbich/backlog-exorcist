@@ -1,6 +1,6 @@
 # 0023. Rules apply continuously; their changes are derived, not queued
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-14
 - Deciders: Matthias
 - Supersedes point 4 of [ADR 0012](0012-steam-is-the-source-of-truth-for-organization.md) ("running them adds pending changes")
@@ -39,7 +39,8 @@ Testing v0.1.0 showed the gap: after triaging, Junk games stay visible in Steam,
 - Rules on new conditions (100% achievements, recent playtime, from the [roadmap](../roadmap.md)) fit without a run step.
 
 ## Action items
-- [ ] Core: `pendingChanges()` that joins the stored queue, rule changes and exceptions, with an origin per change; drop `runAutomations()`; exceptions stored and pruned when a game stops matching
-- [ ] Review: discarding a rule change stores an exception; rules show and clear their exceptions
-- [ ] Triage and details: the rule consequence on Keep and Junk
-- [ ] Demo data and screenshots updated; release notes for the behavior change
+- [x] Core: `pendingChanges()` that joins the stored queue, rule changes and exceptions, with an origin per change; drop `runAutomations()`; exceptions stored and pruned when a game stops matching
+- [x] Review: discarding a rule change stores an exception; rules show and clear their exceptions
+- [x] Triage and details: the rule consequence on Keep and Junk
+- [x] Demo data and screenshots updated
+- [ ] Release notes for the behavior change

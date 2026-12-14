@@ -3,7 +3,7 @@ import { MAX_STATUSES, RECOMMENDED_STATUSES } from '@backlog-exorcist/core'
 import { colorAt, dotClass } from '~/composables/useStatusGroup'
 
 /**
- * The status group on the Collections page (ADR 0017): a recommendation to opt into while there is
+ * The status group on the Organize page (ADR 0017): a recommendation to opt into while there is
  * none, the statuses with their collections once there is one.
  */
 const { statuses, colorOf, setup, remove } = useStatusGroup()

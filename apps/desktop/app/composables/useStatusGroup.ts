@@ -3,7 +3,7 @@ import { errorMessage, inDesktopApp, steamSync } from '~/lib/services'
 
 /**
  * The status group (ADR 0017): play statuses backed by Steam collections, opt-in. Module-level
- * state, shared by the library and the Collections page. Setting a status queues collection
+ * state, shared by the library and the Organize page. Setting a status queues collection
  * changes, so the pending queue is reloaded afterwards.
  */
 const statuses = ref<ResolvedStatus[] | null>(null)

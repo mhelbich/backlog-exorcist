@@ -34,8 +34,8 @@ If one part of a decision is built and another isn't, split it into two ADRs rat
 | [0020](0020-app-identifier.md) | App identifier `de.mhelbich.backlog-exorcist` | Accepted |
 | [0021](0021-windows-releases-from-tags.md) | Windows releases from tags in GitHub Actions; Linux stays a local Docker build | Proposed |
 | [0022](0022-updater-and-unsigned-windows-builds.md) | Tauri updater from the first release; Windows builds unsigned for now | Proposed |
-| [0023](0023-rules-apply-continuously.md) | Rules apply continuously; their changes are derived, not queued | Proposed |
-| [0024](0024-one-outbox-for-steam-changes.md) | One outbox for Steam changes, reachable from every page; Collections becomes Organize | Proposed |
+| [0023](0023-rules-apply-continuously.md) | Rules apply continuously; their changes are derived, not queued | Accepted |
+| [0024](0024-one-outbox-for-steam-changes.md) | One outbox for Steam changes, reachable from every page; Collections becomes Organize | Accepted |
 
 ## Template
 

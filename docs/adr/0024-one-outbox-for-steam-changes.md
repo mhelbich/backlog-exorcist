@@ -1,6 +1,6 @@
 # 0024. One outbox for Steam changes, reachable from every page; Collections becomes Organize
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-14
 - Deciders: Matthias
 - Supersedes the page split in [ADR 0017](0017-verdict-marks-and-a-status-group.md) ("Automations move from the Steam page to the Collections page… The Steam page keeps the connection and the review and apply of the queue")
@@ -41,7 +41,7 @@ With [ADR 0023](0023-rules-apply-continuously.md), every change of intent shows 
 - The outbox panel is wide on purpose: on small windows it covers the library, like the details panel.
 
 ## Action items
-- [ ] `SteamOutbox.vue` from `steam.vue`, opened from the sidebar and the library; `/steam` redirects
-- [ ] Organize page from `collections.vue`, rules renamed in the interface; `/collections` redirects
-- [ ] Sidebar Steam line: debug mode state, opens the outbox
-- [ ] README, screenshots and CLAUDE.md updated
+- [x] `SteamOutbox.vue` from `steam.vue`, opened from the sidebar and the library; `/steam` redirects
+- [x] Organize page from `collections.vue`, rules renamed in the interface; `/collections` redirects
+- [x] Sidebar Steam line: debug mode state, opens the outbox
+- [x] README, screenshots and CLAUDE.md updated

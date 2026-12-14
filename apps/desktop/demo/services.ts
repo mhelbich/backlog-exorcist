@@ -152,8 +152,7 @@ export async function createDemoServices() {
     await library.setMark(DEMO_GAMES.filter((g) => g.mark === mark).map((g) => g.appId), mark)
   }
   await steamSync.setupStatusGroup(STATUSES)
-  // Something to review on the Steam page: the junk automation hides Redfall.
-  await steamSync.runAutomations()
+  // Something to review in the outbox: the junk rule asks to hide Redfall (ADR 0023), no run needed.
 
   let hasKey = true
   return {

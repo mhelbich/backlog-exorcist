@@ -19,7 +19,8 @@ const toast = useToast()
 
 const { view, steamId, loading, refreshing, readingSteam, error, load, refresh, sync, setMark } = useLibrary()
 onMounted(load)
-const { byApp, edits, queue } = usePendingChanges()
+const { byApp, edits, queue, openOutbox, count: pendingCount } = usePendingChanges()
+const { consequence } = useRules()
 const views = useLibraryViews()
 const { viewId, allViews, bucket, mark, collection, tags, achievements, obtained, store, junk, chips, resetFilters } = views
 const statusGroup = useStatusGroup()
@@ -47,7 +48,7 @@ const moreViews = computed<DropdownMenuItem[]>(() => allViews.value.filter((v) =
 /** Views per status; without a status group, a pointer to set one up. */
 const statusViews = computed<DropdownMenuItem[][]>(() =>
   statuses.value === null
-    ? [[{ label: 'Set up play statuses…', icon: 'i-lucide-list-checks', onSelect: () => void navigateTo('/collections') }]]
+    ? [[{ label: 'Set up play statuses…', icon: 'i-lucide-list-checks', onSelect: () => void navigateTo('/organize') }]]
     : [allViews.value.filter((v) => v.status !== null).map((v) => ({ ...viewItem(v), icon: undefined, slot: undefined, avatar: undefined, chip: { color: statusGroup.colorOf(v.status ?? '') } }))],
 )
 const activeView = computed({ get: () => viewId.value, set: (id: string | number) => (viewId.value = String(id)) })
@@ -146,12 +147,12 @@ async function syncNow() {
     title: 'Owned games synced',
     description: SKIPPED[outcome.steam],
     icon: 'i-lucide-info',
-    actions: [{ label: 'Steam page', color: 'neutral', variant: 'outline', onClick: () => void navigateTo('/steam') }],
+    actions: [{ label: 'Open Steam', color: 'neutral', variant: 'outline', onClick: openOutbox }],
   })
 }
 const syncing = computed(() => refreshing.value || readingSteam.value)
 
-// ---- actions: marks and Steam edits (queued, applied on the Steam page) ----
+// ---- actions: marks and Steam edits (queued, applied in the Steam outbox) ----
 /** Collections games can be added to, as the queued collection edits will leave them. */
 const writableCollections = computed(() =>
   queuedCollectionNames(
@@ -178,8 +179,8 @@ async function queueFor(target: Target, label: string, change: (appId: number) =
   const subject = ids.length === 1 ? (target.rows[0]?.name ?? '1 game') : `${ids.length} games`
   toast.add({
     title: `${label}: ${subject}`,
-    description: 'Queued. Nothing changes in Steam until you apply it on the Steam page.',
-    actions: [{ label: 'Review', color: 'neutral', variant: 'outline', onClick: () => void navigateTo('/steam') }],
+    description: 'Queued. Nothing changes in Steam until you apply it in the Steam outbox.',
+    actions: [{ label: 'Review', color: 'neutral', variant: 'outline', onClick: openOutbox }],
   })
 }
 const addTo = (target: Target, name: string) =>
@@ -211,13 +212,13 @@ async function statusFor(target: Target, key: string | null) {
   toast.add({
     title: `${key === null ? 'No status' : statusGroup.nameOf(key)}: ${subject}`,
     description: 'Queued. Steam gets it when you apply the pending changes.',
-    actions: [{ label: 'Review', color: 'neutral', variant: 'outline', onClick: () => void navigateTo('/steam') }],
+    actions: [{ label: 'Review', color: 'neutral', variant: 'outline', onClick: openOutbox }],
   })
 }
 
 /** Set a status for these games; without a status group, a pointer to set one up. */
 function statusItems(target: Target): DropdownMenuItem[][] {
-  if (statuses.value === null) return [[{ label: 'Set up play statuses…', icon: 'i-lucide-list-checks', onSelect: () => void navigateTo('/collections') }]]
+  if (statuses.value === null) return [[{ label: 'Set up play statuses…', icon: 'i-lucide-list-checks', onSelect: () => void navigateTo('/organize') }]]
   return [
     usableStatuses.value.map((s) => {
       const { checked, label } = checkState(target.rows, s.name, (r) => r.statuses.includes(s.key))
@@ -1061,9 +1062,12 @@ const columnItems = computed<DropdownMenuItem[]>(() =>
             <p class="text-lg font-semibold">{{ triage.done.value ? 'That was the last one.' : 'Triage paused.' }}</p>
             <p class="text-sm text-muted">
               {{ triage.counts.value.junk }} marked junk, {{ triage.counts.value.keep }} kept, {{ triage.counts.value.skipped }} skipped.
-              Marks stay in the app; hiding junk in Steam goes through the automations and the Steam page.
+              Marks stay in the app; rules turn them into changes for Steam, which wait for your review.
             </p>
             <div class="flex flex-wrap justify-center gap-2">
+              <UButton v-if="pendingCount > 0" icon="i-lucide-folder-sync" @click="openOutbox">
+                Review {{ pendingCount }} change{{ pendingCount === 1 ? '' : 's' }} for Steam
+              </UButton>
               <UButton v-if="!triage.done.value" icon="i-lucide-play" @click="triage.resume()">Continue</UButton>
               <UButton color="neutral" variant="outline" icon="i-lucide-undo-2" :disabled="!triage.canUndo.value" @click="triage.undo()">Undo the last one</UButton>
               <UButton color="neutral" variant="ghost" @click="triage.close()">Back to the library</UButton>
@@ -1073,6 +1077,8 @@ const columnItems = computed<DropdownMenuItem[]>(() =>
         <template v-if="triage.state.value === 'running'" #bottom>
           <TriageBar
             :can-undo="triage.canUndo.value"
+            :junk-hint="consequence('junk', detailEntry)"
+            :keep-hint="consequence('keep', detailEntry)"
             @decide="triage.decide"
             @undo="triage.undo()"
             @end="triage.end()"

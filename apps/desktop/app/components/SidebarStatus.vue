@@ -4,6 +4,8 @@ import { inDesktopApp } from '~/lib/services'
 /** Library and Steam freshness plus background work, at the bottom of the sidebar. Icons only when collapsed. */
 const props = defineProps<{ collapsed: boolean }>()
 
+// The Steam line opens the outbox and says when Steam runs in debug mode (ADR 0024).
+const { steamStatus, openOutbox } = usePendingChanges()
 const { view, refreshing, readingSteam, enriching, enrichError, checkingOwnership, ownershipError, syncingAchievements, achievementsError } = useLibrary()
 
 // "2 minutes ago" goes stale while the app is open, so the clock ticks once a minute.
@@ -28,6 +30,8 @@ interface Line {
   spin?: boolean
   tone?: 'muted' | 'warning'
   tooltip?: string
+  /** A click on the line does this. */
+  action?: () => void
 }
 
 const lines = computed<Line[]>(() => {
@@ -38,9 +42,11 @@ const lines = computed<Line[]>(() => {
       : { key: 'library', icon: 'i-lucide-library', text: `Library ${ago(view.value.fetchedAt)}`, tooltip: 'When the owned games were last fetched' },
     readingSteam.value
       ? { key: 'steam', icon: 'i-lucide-loader-circle', text: 'Reading Steam', spin: true }
-      : view.value.steamReadAt
-        ? { key: 'steam', icon: 'i-lucide-folder-sync', text: `Steam ${ago(view.value.steamReadAt)}`, tooltip: 'When hidden status and collections were last read from the Steam client' }
-        : { key: 'steam', icon: 'i-lucide-folder-sync', text: 'Steam not read yet', tone: 'muted' },
+      : steamStatus.value?.kind === 'ready'
+        ? { key: 'steam', icon: 'i-lucide-shield-alert', text: 'Steam in debug mode', tone: 'warning', tooltip: 'Other programs can control Steam while it\'s on. Open the outbox to restart it normally.', action: openOutbox }
+        : view.value.steamReadAt
+          ? { key: 'steam', icon: 'i-lucide-folder-sync', text: `Steam ${ago(view.value.steamReadAt)}`, tooltip: 'When hidden status and collections were last read from the Steam client. Opens the outbox.', action: openOutbox }
+          : { key: 'steam', icon: 'i-lucide-folder-sync', text: 'Steam not read yet', tone: 'muted', action: openOutbox },
   ]
   if (enriching.value) out.push({ key: 'store', icon: 'i-lucide-loader-circle', spin: true, text: `Store data ${enriching.value.done}/${enriching.value.total}` })
   else if (checkingOwnership.value) {
@@ -65,10 +71,16 @@ const lines = computed<Line[]>(() => {
   <ul v-if="lines.length > 0" class="flex flex-col gap-1.5 text-xs text-muted" :class="props.collapsed ? 'items-center' : ''">
     <li v-for="line in lines" :key="line.key">
       <UTooltip :text="props.collapsed ? (line.tooltip ? `${line.text}: ${line.tooltip}` : line.text) : (line.tooltip ?? '')" :disabled="!props.collapsed && !line.tooltip">
-        <span class="flex items-center gap-2" :class="line.tone === 'warning' ? 'text-warning' : ''">
+        <component
+          :is="line.action ? 'button' : 'span'"
+          :type="line.action ? 'button' : undefined"
+          class="flex items-center gap-2"
+          :class="[line.tone === 'warning' ? 'text-warning' : '', line.action ? 'cursor-pointer hover:text-default' : '']"
+          @click="line.action?.()"
+        >
           <UIcon :name="line.icon" class="size-4 shrink-0" :class="line.spin ? 'animate-spin' : ''" />
           <span v-if="!props.collapsed" class="truncate">{{ line.text }}</span>
-        </span>
+        </component>
       </UTooltip>
     </li>
   </ul>

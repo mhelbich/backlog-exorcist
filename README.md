@@ -9,14 +9,14 @@ A desktop helper for big Steam libraries. It separates giveaway and bundle junk 
 - **Sees the whole library.** Owned games and playtime from the Steam Web API; store tags, reviews, prices and screenshots; Metacritic scores, hidden status and collections from the Steam client; achievements per game, counted by the sets you can actually earn.
 - **Triage, one game at a time.** Goes through the games you haven't judged yet, most likely junk first. ← Junk, → Keep, ↓ skip, ↑ undo.
 - **Explains its junk suggestions.** Every game gets a junk likelihood made of reasons you can read: claimed for free and never started, removed from the store, poor reviews, an achievement farm. It's a suggestion only; you decide.
-- **Organizes Steam, not a copy of it.** Hide games, fill collections and set a play status (Playing, Play next, On hold, Completed, Dropped, as Steam collections). Changes are queued, shown for review, and applied in one go; the app then reads Steam back to check them.
+- **Organizes Steam, not a copy of it.** Hide games, fill collections and set a play status (Playing, Play next, On hold, Completed, Dropped, as Steam collections). Rules turn marks into changes as you triage (Junk hides by default); everything waits in one outbox, reachable from every page, until you review and apply it. The app then reads Steam back to check.
 - **Never removes anything from your account.** Hiding is the strongest action, and it can be undone in Steam at any time.
 
 | Triage | Details |
 |---|---|
 | ![Triage: a game with its junk likelihood and the reasons, keys for Junk, Skip, Undo and Keep](docs/screenshots/triage.png) | ![Game details with hero art, screenshots and trailers, scores, playtime and how it was obtained](docs/screenshots/details.png) |
 | **Achievements** | **Review before anything is written** |
-| ![Achievements left in a game, rarest first, with progress](docs/screenshots/achievements.png) | ![The Steam page: pending changes to review and apply](docs/screenshots/steam.png) |
+| ![Achievements left in a game, rarest first, with progress](docs/screenshots/achievements.png) | ![The Steam outbox: changes waiting for Steam, each with where it comes from](docs/screenshots/outbox.png) |
 
 The screenshots show demo data: real games with their store data, and a made-up player.
 
@@ -33,12 +33,12 @@ Linux and macOS aren't released yet. Linux builds from source (see below) but is
 1. **A Steam Web API key.** Get one at <https://steamcommunity.com/dev/apikey> (any domain name works) and save it under **Settings**. It's kept in the Windows Credential Manager, and the app's interface never sees it again.
 2. **Your profile.** Paste your profile URL, custom URL name or SteamID64 under **Settings**. Your game details must be public in Steam's privacy settings.
 3. **Sync.** The library loads from the Web API. Store data, achievements and the rest fill in in the background.
-4. **Steam in debug mode, for organizing.** Hidden status, collections, how games were obtained and every change to Steam go through the running Steam client. The **Steam** page restarts Steam in debug mode and back with one click each.
+4. **Steam in debug mode, for organizing.** Hidden status, collections, how games were obtained and every change to Steam go through the running Steam client. **Steam** in the sidebar opens the outbox, which restarts Steam in debug mode and back with one click each.
 
 ## Privacy and safety
 
 - Everything stays on your computer: the library, your marks and settings are JSON files in `%APPDATA%\de.mhelbich.backlog-exorcist`, and the API key is in the OS keychain. The app talks to Steam's servers and the Steam client, nothing else.
-- While Steam runs in debug mode, any program on your computer can control the Steam client through its local debugging port (127.0.0.1:8080). Switch back to normal mode when you're done; the Steam page reminds you.
+- While Steam runs in debug mode, any program on your computer can control the Steam client through its local debugging port (127.0.0.1:8080). Switch back to normal mode when you're done; the sidebar shows while it's on.
 - Changes to Steam are limited to hiding and unhiding games and editing your own collections, always after a preview. Nothing is ever removed from your account.
 
 ## Development

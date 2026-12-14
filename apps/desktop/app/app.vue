@@ -1,13 +1,14 @@
 <script setup lang="ts">
-const { count } = usePendingChanges()
+const { count, openOutbox } = usePendingChanges()
 const links = computed(() => [
   { label: 'Library', icon: 'i-lucide-library', to: '/' },
-  { label: 'Collections', icon: 'i-lucide-folders', to: '/collections' },
+  { label: 'Organize', icon: 'i-lucide-folders', to: '/organize' },
   {
+    // Not a page: opens the outbox over whatever page is open (ADR 0024).
     label: 'Steam',
     icon: 'i-lucide-folder-sync',
-    to: '/steam',
-    // The number of queued changes, so they aren't forgotten.
+    onSelect: openOutbox,
+    // The number of pending changes, so they aren't forgotten.
     ...(count.value > 0 ? { badge: { label: String(count.value), color: 'primary' as const, variant: 'subtle' as const } } : {}),
   },
   { label: 'Settings', icon: 'i-lucide-settings', to: '/settings' },
@@ -52,6 +53,7 @@ const links = computed(() => [
       </UDashboardSidebar>
 
       <NuxtPage />
+      <SteamOutbox />
     </UDashboardGroup>
   </UApp>
 </template>

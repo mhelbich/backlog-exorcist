@@ -27,6 +27,9 @@ const emit = defineEmits<{ mark: [mark: Mark | null]; openInSteam: [] }>()
 const open = defineModel<boolean>('open', { required: true })
 const tab = defineModel<'overview' | 'achievements'>('tab', { default: 'overview' })
 
+// What a mark makes the enabled rules do in Steam ("hides in Steam"), shown on its button (ADR 0023).
+const { consequence } = useRules()
+
 const MARKS: { mark: Mark; label: string; icon: string; color: 'success' | 'error' }[] = [
   { mark: 'keep', label: 'Keep', icon: 'i-lucide-heart', color: 'success' },
   { mark: 'junk', label: 'Junk', icon: 'i-lucide-ghost', color: 'error' },
@@ -216,6 +219,7 @@ const hiddenState = computed(() => {
               @click="emit('mark', row.mark === m.mark ? null : m.mark)"
             >
               {{ m.label }}
+              <span v-if="consequence(m.mark, entry)" class="text-xs font-normal opacity-70">· {{ consequence(m.mark, entry) }}</span>
             </UButton>
             <USeparator orientation="vertical" class="mx-1 h-5" />
             <UDropdownMenu :items="statusMenu">

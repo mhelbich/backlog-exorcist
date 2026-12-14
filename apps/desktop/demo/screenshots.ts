@@ -93,13 +93,16 @@ async function run(page: Page, scheme: 'dark' | 'light'): Promise<void> {
   await shot(page, 'triage')
   await page.keyboard.press('Escape')
 
-  await page.goto(`${BASE}/collections`)
+  await page.goto(`${BASE}/organize`)
   await page.getByRole('heading', { name: 'Play status' }).waitFor()
-  await shot(page, 'collections')
+  await shot(page, 'organize')
 
-  await page.goto(`${BASE}/steam`)
-  await page.getByText('Redfall').first().waitFor()
-  await shot(page, 'steam')
+  // The outbox, opened from the sidebar over the library (ADR 0024).
+  await openLibrary(page)
+  await page.getByRole('link', { name: 'Steam' }).or(page.getByRole('button', { name: /^Steam/ })).first().click()
+  await page.getByRole('dialog').getByText('Redfall').first().waitFor()
+  await page.waitForTimeout(800)
+  await shot(page, 'outbox')
 }
 
 mkdirSync(OUT, { recursive: true })
