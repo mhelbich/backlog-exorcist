@@ -1,6 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
-  "productName": "backlog-exorcist",
+  "productName": "Backlog Exorcist",
+  "mainBinaryName": "backlog-exorcist",
   "version": "../package.json",
   "identifier": "de.mhelbich.backlog-exorcist",
   "build": {
@@ -40,7 +41,12 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "windows": {
+      "nsis": {
+        "installerHooks": "./windows/installer-hooks.nsh"
+      }
+    }
   },
   "plugins": {
     "updater": {

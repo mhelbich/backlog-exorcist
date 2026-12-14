@@ -4,6 +4,9 @@ What changed in each version, for people using the app. The app shows these note
 
 ## 0.2.1 - unreleased
 
+### Changed
+- The app is called **Backlog Exorcist** in Windows search, the Start menu and Installed apps (it was "backlog-exorcist"). The update moves the install to the new name and removes the old entry; your library, marks and settings stay.
+
 ### Fixed
 - The update dialog shows the release notes formatted, like the About page, instead of raw Markdown.
 
