@@ -29,6 +29,7 @@ const tab = defineModel<'overview' | 'achievements'>('tab', { default: 'overview
 
 // What a mark makes the enabled rules do in Steam ("hides in Steam"), shown on its button (ADR 0023).
 const { consequence } = useRules()
+const sentence = (text: string | null) => (text ? text.charAt(0).toUpperCase() + text.slice(1) : '')
 
 const MARKS: { mark: Mark; label: string; icon: string; color: 'success' | 'error' }[] = [
   { mark: 'keep', label: 'Keep', icon: 'i-lucide-heart', color: 'success' },
@@ -209,18 +210,19 @@ const hiddenState = computed(() => {
 
           <!-- Your triage: marks, Steam changes (queued), open in Steam. -->
           <div class="flex flex-wrap items-center gap-1 border-b border-default px-5 py-2.5">
-            <UButton
-              v-for="m in MARKS"
-              :key="m.mark"
-              size="sm"
-              :color="row.mark === m.mark ? m.color : 'neutral'"
-              :variant="row.mark === m.mark ? 'soft' : 'ghost'"
-              :icon="m.icon"
-              @click="emit('mark', row.mark === m.mark ? null : m.mark)"
-            >
-              {{ m.label }}
-              <span v-if="consequence(m.mark, entry)" class="text-xs font-normal opacity-70">· {{ consequence(m.mark, entry) }}</span>
-            </UButton>
+            <!-- A Steam icon when a rule reacts to the mark; the tooltip says what it does (ADR 0023). -->
+            <UTooltip v-for="m in MARKS" :key="m.mark" :text="sentence(consequence(m.mark, entry))" :disabled="!consequence(m.mark, entry)">
+              <UButton
+                size="sm"
+                :color="row.mark === m.mark ? m.color : 'neutral'"
+                :variant="row.mark === m.mark ? 'soft' : 'ghost'"
+                :icon="m.icon"
+                @click="emit('mark', row.mark === m.mark ? null : m.mark)"
+              >
+                {{ m.label }}
+                <UIcon v-if="consequence(m.mark, entry)" name="i-lucide-folder-sync" class="size-3.5 opacity-70" />
+              </UButton>
+            </UTooltip>
             <USeparator orientation="vertical" class="mx-1 h-5" />
             <UDropdownMenu :items="statusMenu">
               <UButton size="sm" color="neutral" variant="ghost" trailing-icon="i-lucide-chevron-down">

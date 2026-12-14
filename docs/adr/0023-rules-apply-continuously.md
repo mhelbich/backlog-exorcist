@@ -28,7 +28,7 @@ Testing v0.1.0 showed the gap: after triaging, Junk games stay visible in Steam,
 - **Rules stay additive and reviewed.** They hide, unhide and add to collections; they never take games out of collections. Nothing is written to Steam without review and Apply ([ADR 0004](0004-write-via-steam-client-devtools.md), [ADR 0005](0005-never-delete-from-account.md)). Apply is still planned against fresh client state (`planChanges`); after it, the read-back makes applied rule changes disappear from the computed list.
 - **Conditions on app kinds** need a client snapshot; without one, those rules produce nothing.
 - `runAutomations()` and the "Queue enabled" and per-rule "Queue" buttons go. `enabled` means the rule applies. In the interface, automations are called **rules**; the code keeps `Automation` (`sync/automations.ts`, `sync.automations.v1`).
-- **Triage and the details show the consequence**: when an enabled rule matches a mark, its button says so ("Junk · hides in Steam").
+- **Triage and the details show the consequence**: when an enabled rule reacts to a mark, its button carries a Steam icon, and its tooltip says what happens ("Hides in Steam").
 - No migration of the queue: changes queued by earlier "Queue enabled" runs stay in the stored queue as explicit edits, because their origin isn't recorded.
 
 ## Consequences
